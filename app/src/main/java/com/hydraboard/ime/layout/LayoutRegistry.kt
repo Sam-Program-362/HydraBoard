@@ -287,19 +287,88 @@ class LayoutRegistry {
                 )
             )
 
+            // Complete 5-row Gboard-grade Number Pad:
+            // Row 1: distinct modifier-tinted operator bar (+ - * / ( ) % =)
+            // Rows 2-4: crisp 3x3 digit pad with modifier-tinted right utility rail (, . ⌫)
+            // Row 5: ABC | ?123 | 0 | Space | Enter
             val numpad = KeyboardPage(
                 id = KeyboardPageId.NUMBER_PAD,
                 rows = listOf(
-                    KeyboardRow(keys = listOf(sym("+"), sym("1"), sym("2"), sym("3"), sym("-"))),
-                    KeyboardRow(keys = listOf(sym("*"), sym("4"), sym("5"), sym("6"), sym("/"))),
-                    KeyboardRow(keys = listOf(sym("("), sym("7"), sym("8"), sym("9"), KeySpec("backspace", "⌫", "", keyType = KeyType.BACKSPACE))),
                     KeyboardRow(
                         keys = listOf(
-                            KeySpec("to_qwerty", "ABC", "", keyType = KeyType.SYMBOLS_TOGGLE, isPill = true),
-                            sym(","),
-                            sym("0"),
-                            sym("."),
-                            KeySpec("enter", "↵", "\n", keyType = KeyType.ENTER, isPill = true),
+                            modSym("+", listOf("±", "+")),
+                            modSym("-", listOf("–", "—", "-")),
+                            modSym("*", listOf("×", "*")),
+                            modSym("/", listOf("÷", "\\", "/")),
+                            modSym("(", listOf("[", "{", "<", "(")),
+                            modSym(")", listOf("]", "}", ">", ")")),
+                            modSym("%", listOf("‰", "%")),
+                            modSym("=", listOf("≠", "≈", "=")),
+                        )
+                    ),
+                    KeyboardRow(
+                        keys = listOf(
+                            sym("1").copy(weight = 1.25f),
+                            sym("2").copy(weight = 1.25f),
+                            sym("3").copy(weight = 1.25f),
+                            modSym(",", listOf(";", ",")).copy(weight = 0.95f),
+                        )
+                    ),
+                    KeyboardRow(
+                        keys = listOf(
+                            sym("4").copy(weight = 1.25f),
+                            sym("5").copy(weight = 1.25f),
+                            sym("6").copy(weight = 1.25f),
+                            modSym(".", listOf(":", ".")).copy(weight = 0.95f),
+                        )
+                    ),
+                    KeyboardRow(
+                        keys = listOf(
+                            sym("7").copy(weight = 1.25f),
+                            sym("8").copy(weight = 1.25f),
+                            sym("9").copy(weight = 1.25f),
+                            KeySpec(
+                                id = "backspace",
+                                primaryLabel = "⌫",
+                                outputText = "",
+                                keyType = KeyType.BACKSPACE,
+                                weight = 0.95f,
+                            ),
+                        )
+                    ),
+                    KeyboardRow(
+                        keys = listOf(
+                            KeySpec(
+                                id = "to_qwerty",
+                                primaryLabel = "ABC",
+                                outputText = "",
+                                keyType = KeyType.SYMBOLS_TOGGLE,
+                                weight = 1.05f,
+                                isPill = true,
+                            ),
+                            KeySpec(
+                                id = "to_symbols_1",
+                                primaryLabel = "?123",
+                                outputText = "",
+                                keyType = KeyType.SYMBOLS_TOGGLE,
+                                weight = 1.0f,
+                            ),
+                            sym("0", listOf("+", "0")).copy(weight = 1.2f),
+                            KeySpec(
+                                id = "space",
+                                primaryLabel = "␣",
+                                outputText = " ",
+                                keyType = KeyType.SPACE,
+                                weight = 0.95f,
+                            ),
+                            KeySpec(
+                                id = "enter",
+                                primaryLabel = "↵",
+                                outputText = "\n",
+                                keyType = KeyType.ENTER,
+                                weight = 1.05f,
+                                isPill = true,
+                            ),
                         )
                     ),
                 )
@@ -337,15 +406,34 @@ class LayoutRegistry {
         private fun sym(
             char: String,
             alternates: List<String> = emptyList(),
-        ): KeySpec = KeySpec(
-            id = "sym_$char",
-            primaryLabel = char,
-            outputText = char,
-            secondaryHint = alternates.firstOrNull(),
-            secondaryOutput = alternates.firstOrNull(),
-            popupAlternates = alternates,
-            keyType = KeyType.SYMBOL,
-        )
+        ): KeySpec {
+            val distinctHint = alternates.firstOrNull { it != char }
+            return KeySpec(
+                id = "sym_$char",
+                primaryLabel = char,
+                outputText = char,
+                secondaryHint = distinctHint,
+                secondaryOutput = distinctHint,
+                popupAlternates = alternates,
+                keyType = KeyType.SYMBOL,
+            )
+        }
+
+        private fun modSym(
+            char: String,
+            alternates: List<String> = emptyList(),
+        ): KeySpec {
+            val distinctHint = alternates.firstOrNull { it != char }
+            return KeySpec(
+                id = "mod_sym_$char",
+                primaryLabel = char,
+                outputText = char,
+                secondaryHint = distinctHint,
+                secondaryOutput = distinctHint,
+                popupAlternates = alternates,
+                keyType = KeyType.MODIFIER,
+            )
+        }
 
         private fun bottomSpaceRow(
             leftToggleLabel: String,

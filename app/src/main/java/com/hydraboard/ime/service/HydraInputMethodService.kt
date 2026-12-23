@@ -43,9 +43,12 @@ import com.hydraboard.ime.ui.settings.SettingsActivity
 import com.hydraboard.ime.ui.theme.HydraBoardTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class HydraInputMethodService :
     InputMethodService(),
@@ -81,9 +84,18 @@ class HydraInputMethodService :
     private var isNoLearningField: Boolean = false
     private var lastSpaceTapMs: Long = Long.MIN_VALUE
 
+    // Manually backspaced/edited tokens skip spatial autocorrect on Space
+    private var currentTokenManuallyEdited: Boolean = false
+    private var lastInternalEditUptimeMs: Long = Long.MIN_VALUE
+
+    // Off-main-thread conflated suggestion scoring
+    private var suggestionJob: Job? = null
+    private var suggestionGeneration: Long = 0L
+
     // Live-highlight Backspace swipe anchor state
     private var backspaceSwipeAnchorEnd: Int = -1
     private var backspaceSwipeSnapshotBefore: String = ""
+    private var isApplyingBackspacePreview: Boolean = false
 
     override fun onCreate() {
         super.onCreate()
@@ -162,6 +174,8 @@ class HydraInputMethodService :
                                 handlePanelUndo()
                                 showQuickUndoPill = false
                             },
+                            onUndo = ::handlePanelUndo,
+                            onRedo = ::handlePanelRedo,
                             onOpenTextEditing = {
                                 surfaceMode = KeyboardSurfaceMode.TEXT_EDITING
                                 isSelectionMode = false
@@ -232,8 +246,9 @@ class HydraInputMethodService :
         isSelectionMode = false
         showQuickUndoPill = false
         lastSpaceTapMs = Long.MIN_VALUE
+        currentTokenManuallyEdited = false
         resetBackspaceSwipeAnchor()
-        if (isSensitiveField) {
+        if (isSensitiveField || isNoLearningField || !restarting) {
             editHistory.clear()
             syncHistoryFlags()
             (application as HydraBoardApplication).autocorrectEngine.clearSession()
@@ -242,8 +257,9 @@ class HydraInputMethodService :
             lifecycleRegistry.currentState = Lifecycle.State.RESUMED
         }
         refreshSelectionState()
-        refreshContextAndSuggestions()
-        applyAutoCapIfEligible(info)
+        val before = readBeforeCursor(64)
+        refreshContextAndSuggestions(debounceMs = 0L, knownBeforeCursor = before)
+        applyAutoCapIfEligible(info, knownBeforeCursor = before)
     }
 
     override fun onUpdateSelection(
@@ -256,13 +272,26 @@ class HydraInputMethodService :
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
         hasSelection = newSelStart != newSelEnd
-        if (!hasSelection && isSelectionMode && oldSelStart != oldSelEnd) {
-            // Selection collapsed externally
+
+        if (isSensitiveField || isApplyingBackspacePreview) return
+
+        val now = SystemClock.uptimeMillis()
+        val isRecentInternalEdit = lastInternalEditUptimeMs != Long.MIN_VALUE &&
+            (now - lastInternalEditUptimeMs) in 0..INTERNAL_EDIT_GRACE_MS
+        val selectionMoved = oldSelStart != newSelStart || oldSelEnd != newSelEnd
+        if (selectionMoved && !isRecentInternalEdit) {
+            // User tapped elsewhere in the editor: clear stale per-token state & refresh context
+            currentTokenManuallyEdited = false
+            lastSpaceTapMs = Long.MIN_VALUE
+            resetBackspaceSwipeAnchor()
+            refreshContextAndSuggestions(debounceMs = 40L)
         }
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
+        suggestionJob?.cancel()
+        suggestionGeneration++
         shiftState = shiftController.dismissModeMenu()
         surfaceMode = KeyboardSurfaceMode.KEYBOARD
         isSelectionMode = false
@@ -273,6 +302,8 @@ class HydraInputMethodService :
         isSensitiveField = false
         isNoLearningField = false
         lastSpaceTapMs = Long.MIN_VALUE
+        currentTokenManuallyEdited = false
+        lastInternalEditUptimeMs = Long.MIN_VALUE
         resetBackspaceSwipeAnchor()
         editHistory.clear()
         syncHistoryFlags()
@@ -283,11 +314,13 @@ class HydraInputMethodService :
     }
 
     override fun onDestroy() {
+        suggestionJob?.cancel()
         precedingText = ""
         currentSuggestions = emptyList()
         isSensitiveField = false
         isNoLearningField = false
         showQuickUndoPill = false
+        currentTokenManuallyEdited = false
         editHistory.clear()
         runCatching { (application as? HydraBoardApplication)?.autocorrectEngine?.clearSession() }
         serviceScope.cancel()
@@ -305,25 +338,27 @@ class HydraInputMethodService :
         val ic = currentInputConnection ?: return
         val app = application as HydraBoardApplication
         val nowMs = SystemClock.uptimeMillis()
+        lastInternalEditUptimeMs = nowMs
         showQuickUndoPill = false
 
         // Double-space period: two quick spaces after a word -> ". "
         if (rawText == " " && latestConfig.doubleSpacePeriodEnabled && !isSensitiveField) {
-            val before = ic.getTextBeforeCursor(4, 0)?.toString().orEmpty()
             val isQuickDoubleSpace = lastSpaceTapMs != Long.MIN_VALUE &&
                 (nowMs - lastSpaceTapMs) in 0..DOUBLE_SPACE_WINDOW_MS
-            if (isQuickDoubleSpace && before.endsWith(" ") && before.length >= 2 &&
-                before[before.length - 2].isLetterOrDigit()
-            ) {
-                ic.deleteSurroundingText(1, 0)
-                ic.commitText(". ", 1)
-                editHistory.recordEdit(deletedText = " ", insertedText = ". ", isSensitiveField = isSensitiveField)
-                syncHistoryFlags()
-                lastSpaceTapMs = Long.MIN_VALUE
-                app.autocorrectEngine.clearUndo()
-                refreshContextAndSuggestions()
-                applyAutoCapIfEligible(currentInputEditorInfo)
-                return
+            if (isQuickDoubleSpace) {
+                val before = ic.getTextBeforeCursor(4, 0)?.toString().orEmpty()
+                if (before.endsWith(" ") && before.length >= 2 && before[before.length - 2].isLetterOrDigit()) {
+                    ic.deleteSurroundingText(1, 0)
+                    ic.commitText(". ", 1)
+                    editHistory.recordEdit(deletedText = " ", insertedText = ". ", isSensitiveField = false)
+                    syncHistoryFlags()
+                    lastSpaceTapMs = Long.MIN_VALUE
+                    currentTokenManuallyEdited = false
+                    val afterBefore = readBeforeCursor(64)
+                    refreshContextAndSuggestions(debounceMs = 0L, knownBeforeCursor = afterBefore)
+                    applyAutoCapIfEligible(currentInputEditorInfo, knownBeforeCursor = afterBefore)
+                    return
+                }
             }
             lastSpaceTapMs = nowMs
         } else {
@@ -334,19 +369,24 @@ class HydraInputMethodService :
         if (isWordBoundary && !isSensitiveField) {
             val beforeCursor = ic.getTextBeforeCursor(48, 0)?.toString().orEmpty()
             val currentWord = extractTrailingWord(beforeCursor)
+            val wasManuallyEdited = currentTokenManuallyEdited
+            currentTokenManuallyEdited = false
+
             if (currentWord.isNotEmpty()) {
+                if (wasManuallyEdited) {
+                    app.autocorrectEngine.suppressWord(currentWord)
+                }
                 val correction = app.autocorrectEngine.bestCorrection(
                     rawWord = currentWord,
-                    autocorrectEnabled = latestConfig.autocorrectEnabled,
+                    autocorrectEnabled = latestConfig.autocorrectEnabled && !wasManuallyEdited,
                 )
                 if (correction != null && correction != currentWord) {
                     ic.deleteSurroundingText(currentWord.length, 0)
                     ic.commitText(correction + rawText, 1)
-                    app.autocorrectEngine.recordAutoCorrect(currentWord, correction, rawText)
                     editHistory.recordEdit(
                         deletedText = currentWord,
                         insertedText = correction + rawText,
-                        isSensitiveField = isSensitiveField,
+                        isSensitiveField = false,
                     )
                     syncHistoryFlags()
                     app.dictionaryEngine.recordLearnedWord(
@@ -354,10 +394,13 @@ class HydraInputMethodService :
                         isSensitiveField = isNoLearningField,
                         learningEnabled = latestConfig.learnTypedWordsEnabled,
                     )
-                    refreshContextAndSuggestions()
+                    val afterBefore = (beforeCursor.dropLast(currentWord.length) + correction + rawText).takeLast(64)
+                    refreshContextAndSuggestions(debounceMs = 0L, knownBeforeCursor = afterBefore)
+                    if (rawText == " " || rawText in SENTENCE_END_PUNCTUATION) {
+                        applyAutoCapIfEligible(currentInputEditorInfo, knownBeforeCursor = afterBefore)
+                    }
                     return
                 } else {
-                    app.autocorrectEngine.clearUndo()
                     app.dictionaryEngine.recordLearnedWord(
                         word = currentWord,
                         isSensitiveField = isNoLearningField,
@@ -365,37 +408,41 @@ class HydraInputMethodService :
                     )
                 }
             }
-        } else {
-            app.autocorrectEngine.clearUndo()
+
+            val transformed = shiftController.transformInput(rawText, beforeCursor.takeLast(4))
+            shiftState = shiftController.currentState()
+            ic.commitText(transformed, 1)
+            editHistory.recordEdit(deletedText = "", insertedText = transformed, isSensitiveField = false)
+            syncHistoryFlags()
+
+            val afterBefore = (beforeCursor + transformed).takeLast(64)
+            refreshContextAndSuggestions(debounceMs = 0L, knownBeforeCursor = afterBefore)
+            if (rawText == " " || transformed.endsWith(". ") || transformed.endsWith("! ") || transformed.endsWith("? ")) {
+                applyAutoCapIfEligible(currentInputEditorInfo, knownBeforeCursor = afterBefore)
+            }
+            return
         }
 
-        refreshPrecedingText()
+        // Fast path for regular letter/symbol keystrokes: 0 extra Binder IPCs before commitText
         val transformed = shiftController.transformInput(rawText, precedingText)
         shiftState = shiftController.currentState()
         ic.commitText(transformed, 1)
         editHistory.recordEdit(deletedText = "", insertedText = transformed, isSensitiveField = isSensitiveField)
         syncHistoryFlags()
 
-        refreshContextAndSuggestions()
-        if (rawText == " " || transformed.endsWith(". ") || transformed.endsWith("! ") || transformed.endsWith("? ")) {
-            applyAutoCapIfEligible(currentInputEditorInfo)
+        if (!isSensitiveField) {
+            val afterBefore = readBeforeCursor(64)
+            refreshContextAndSuggestions(debounceMs = TYPING_SUGGESTION_DEBOUNCE_MS, knownBeforeCursor = afterBefore)
         }
     }
 
     private fun handleSuggestionTap(item: SuggestionItem) {
         val ic = currentInputConnection ?: return
         val app = application as HydraBoardApplication
+        lastInternalEditUptimeMs = SystemClock.uptimeMillis()
         lastSpaceTapMs = Long.MIN_VALUE
         showQuickUndoPill = false
-        app.autocorrectEngine.clearUndo()
-
-        if (item.isEmoji) {
-            ic.commitText(item.text, 1)
-            editHistory.recordEdit(deletedText = "", insertedText = item.text, isSensitiveField = isSensitiveField)
-            syncHistoryFlags()
-            refreshContextAndSuggestions()
-            return
-        }
+        currentTokenManuallyEdited = false
 
         val before = if (isSensitiveField) "" else ic.getTextBeforeCursor(48, 0)?.toString().orEmpty()
         val composing = extractTrailingWord(before)
@@ -406,77 +453,79 @@ class HydraInputMethodService :
         ic.commitText(insertion, 1)
         editHistory.recordEdit(deletedText = composing, insertedText = insertion, isSensitiveField = isSensitiveField)
         syncHistoryFlags()
-        app.dictionaryEngine.recordLearnedWord(
-            word = item.text,
-            isSensitiveField = isNoLearningField,
-            learningEnabled = latestConfig.learnTypedWordsEnabled,
-        )
-        refreshContextAndSuggestions()
+
+        if (!item.isEmoji) {
+            app.dictionaryEngine.recordLearnedWord(
+                word = item.text,
+                isSensitiveField = isNoLearningField,
+                learningEnabled = latestConfig.learnTypedWordsEnabled,
+            )
+        }
+        val afterBefore = if (isSensitiveField) "" else (before.dropLast(composing.length) + insertion).takeLast(64)
+        refreshContextAndSuggestions(debounceMs = 0L, knownBeforeCursor = afterBefore)
     }
 
     private fun handleBackspace() {
         val ic = currentInputConnection ?: return
-        val app = application as HydraBoardApplication
+        lastInternalEditUptimeMs = SystemClock.uptimeMillis()
         lastSpaceTapMs = Long.MIN_VALUE
         showQuickUndoPill = false
 
-        // Backspace-to-Undo immediately reverts the last autocorrection back to raw typed text
-        // and suppresses that raw word for this session so Space never loops it back.
-        val undoFix = app.autocorrectEngine.consumeUndo()
-        if (undoFix != null && !isSensitiveField) {
-            val expected = undoFix.correctedWord + undoFix.trailingSeparator
-            val before = ic.getTextBeforeCursor(expected.length, 0)?.toString().orEmpty()
-            if (before == expected) {
-                ic.deleteSurroundingText(expected.length, 0)
-                ic.commitText(undoFix.rawWord, 1)
-                editHistory.recordEdit(
-                    deletedText = expected,
-                    insertedText = undoFix.rawWord,
-                    isSensitiveField = isSensitiveField,
-                )
-                syncHistoryFlags()
-                refreshContextAndSuggestions()
-                return
-            }
+        if (isSensitiveField) {
+            // Dispatch KEYCODE_DEL so password fields delete active selection or last char without IME reading text
+            val now = SystemClock.uptimeMillis()
+            ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL, 0))
+            ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL, 0))
+            syncHistoryFlags()
+            return
         }
 
-        val selected = if (isSensitiveField) "" else ic.getSelectedText(0)?.toString().orEmpty()
+        val selected = ic.getSelectedText(0)?.toString().orEmpty()
         if (selected.isNotEmpty()) {
             ic.commitText("", 1)
-            editHistory.recordEdit(deletedText = selected, insertedText = "", isSensitiveField = isSensitiveField)
+            editHistory.recordEdit(deletedText = selected, insertedText = "", isSensitiveField = false)
             hasSelection = false
-        } else {
-            val deletedChar = if (isSensitiveField) "" else ic.getTextBeforeCursor(1, 0)?.toString().orEmpty()
-            ic.deleteSurroundingText(1, 0)
-            editHistory.recordEdit(deletedText = deletedChar, insertedText = "", isSensitiveField = isSensitiveField)
+            val afterBefore = readBeforeCursor(64)
+            currentTokenManuallyEdited = extractTrailingWord(afterBefore).isNotEmpty()
+            syncHistoryFlags()
+            refreshContextAndSuggestions(debounceMs = 0L, knownBeforeCursor = afterBefore)
+            return
         }
+
+        val before = ic.getTextBeforeCursor(64, 0)?.toString().orEmpty()
+        val deleteLen = lastGraphemeClusterLength(before).coerceAtLeast(1)
+        val deletedText = if (before.length >= deleteLen) before.takeLast(deleteLen) else before
+        ic.deleteSurroundingText(deleteLen, 0)
+        editHistory.recordEdit(deletedText = deletedText, insertedText = "", isSensitiveField = false)
         syncHistoryFlags()
-        refreshContextAndSuggestions()
+
+        val afterBefore = if (before.length >= deleteLen) before.dropLast(deleteLen) else ""
+        currentTokenManuallyEdited = extractTrailingWord(afterBefore).isNotEmpty()
+        refreshContextAndSuggestions(debounceMs = TYPING_SUGGESTION_DEBOUNCE_MS, knownBeforeCursor = afterBefore)
     }
 
     private fun handleSpacebarCursorMove(delta: Int) {
         val ic = currentInputConnection ?: return
+        lastInternalEditUptimeMs = SystemClock.uptimeMillis()
         lastSpaceTapMs = Long.MIN_VALUE
         showQuickUndoPill = false
         val keyCode = if (delta > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT
         sendDpadKey(ic, keyCode, shiftHeld = false)
-        (application as HydraBoardApplication).autocorrectEngine.clearUndo()
-        refreshContextAndSuggestions()
+        refreshContextAndSuggestions(debounceMs = 40L)
     }
 
     private fun handleBackspaceSwipePreview(wordCount: Int) {
         val ic = currentInputConnection ?: return
         if (isSensitiveField) return
 
-        // Capture anchor on first swipe tick
         if (backspaceSwipeAnchorEnd < 0) {
             val extracted = ic.getExtractedText(ExtractedTextRequest(), 0)
             if (extracted != null && extracted.selectionEnd >= 0) {
                 backspaceSwipeAnchorEnd = extracted.selectionEnd
                 val full = extracted.text?.toString().orEmpty()
-                val end = backspaceSwipeAnchorEnd.coerceAtMost(full.length)
-                val start = (end - 200).coerceAtLeast(0)
-                backspaceSwipeSnapshotBefore = full.substring(start, end)
+                val relEnd = (extracted.selectionEnd - extracted.startOffset).coerceIn(0, full.length)
+                val start = (relEnd - 200).coerceAtLeast(0)
+                backspaceSwipeSnapshotBefore = full.substring(start, relEnd)
             } else {
                 backspaceSwipeSnapshotBefore = ic.getTextBeforeCursor(200, 0)?.toString().orEmpty()
                 backspaceSwipeAnchorEnd = -1
@@ -485,28 +534,36 @@ class HydraInputMethodService :
 
         if (backspaceSwipeAnchorEnd < 0) return
 
-        if (wordCount <= 0) {
-            ic.setSelection(backspaceSwipeAnchorEnd, backspaceSwipeAnchorEnd)
-            hasSelection = false
-            return
-        }
+        isApplyingBackspacePreview = true
+        try {
+            if (wordCount <= 0) {
+                ic.setSelection(backspaceSwipeAnchorEnd, backspaceSwipeAnchorEnd)
+                hasSelection = false
+                return
+            }
 
-        val selectLen = countCharsForTrailingWords(backspaceSwipeSnapshotBefore, wordCount)
-        val selStart = (backspaceSwipeAnchorEnd - selectLen).coerceAtLeast(0)
-        ic.setSelection(selStart, backspaceSwipeAnchorEnd)
-        hasSelection = selStart != backspaceSwipeAnchorEnd
+            val selectLen = countCharsForTrailingWords(backspaceSwipeSnapshotBefore, wordCount)
+            val selStart = (backspaceSwipeAnchorEnd - selectLen).coerceAtLeast(0)
+            ic.setSelection(selStart, backspaceSwipeAnchorEnd)
+            hasSelection = selStart != backspaceSwipeAnchorEnd
+        } finally {
+            isApplyingBackspacePreview = false
+        }
     }
 
     private fun handleBackspaceSwipeDeleteWords(wordCount: Int) {
         val ic = currentInputConnection ?: return
+        lastInternalEditUptimeMs = SystemClock.uptimeMillis()
         lastSpaceTapMs = Long.MIN_VALUE
+        currentTokenManuallyEdited = false
         if (wordCount <= 0) {
             resetBackspaceSwipeAnchor()
             return
         }
         if (isSensitiveField) {
-            // Never read password text into IME memory
-            ic.deleteSurroundingText(1, 0)
+            val now = SystemClock.uptimeMillis()
+            ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL, 0))
+            ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL, 0))
             resetBackspaceSwipeAnchor()
             return
         }
@@ -530,8 +587,7 @@ class HydraInputMethodService :
             }
         }
         resetBackspaceSwipeAnchor()
-        (application as HydraBoardApplication).autocorrectEngine.clearUndo()
-        refreshContextAndSuggestions()
+        refreshContextAndSuggestions(debounceMs = 0L)
     }
 
     private fun resetBackspaceSwipeAnchor() {
@@ -541,6 +597,7 @@ class HydraInputMethodService :
 
     private fun handlePanelCursorMove(direction: CursorDirection) {
         val ic = currentInputConnection ?: return
+        lastInternalEditUptimeMs = SystemClock.uptimeMillis()
         val keyCode = when (direction) {
             CursorDirection.LEFT -> KeyEvent.KEYCODE_DPAD_LEFT
             CursorDirection.RIGHT -> KeyEvent.KEYCODE_DPAD_RIGHT
@@ -555,12 +612,13 @@ class HydraInputMethodService :
         } else {
             refreshSelectionState()
         }
-        refreshContextAndSuggestions()
+        refreshContextAndSuggestions(debounceMs = 40L)
     }
 
     private fun handlePanelCut() {
         if (!hasSelection && !isSelectionMode) return
         val ic = currentInputConnection ?: return
+        lastInternalEditUptimeMs = SystemClock.uptimeMillis()
         val selected = if (isSensitiveField) "" else ic.getSelectedText(0)?.toString().orEmpty()
         ic.performContextMenuAction(android.R.id.cut)
         if (selected.isNotEmpty()) {
@@ -569,15 +627,16 @@ class HydraInputMethodService :
         }
         isSelectionMode = false
         hasSelection = false
-        refreshContextAndSuggestions()
+        refreshContextAndSuggestions(debounceMs = 0L)
     }
 
     private fun handlePanelPaste() {
         val ic = currentInputConnection ?: return
+        lastInternalEditUptimeMs = SystemClock.uptimeMillis()
         val beforeLen = if (isSensitiveField) 0 else ic.getTextBeforeCursor(200, 0)?.length ?: 0
         val selected = if (isSensitiveField) "" else ic.getSelectedText(0)?.toString().orEmpty()
         ic.performContextMenuAction(android.R.id.paste)
-        if (!isSensitiveField) {
+        if (!isSensitiveField && beforeLen < 200) {
             val after = ic.getTextBeforeCursor(200, 0)?.toString().orEmpty()
             val addedLen = (after.length - (beforeLen - selected.length)).coerceAtLeast(0)
             val pasted = if (addedLen > 0 && addedLen <= after.length) after.takeLast(addedLen) else ""
@@ -588,23 +647,25 @@ class HydraInputMethodService :
         }
         isSelectionMode = false
         hasSelection = false
-        refreshContextAndSuggestions()
+        refreshContextAndSuggestions(debounceMs = 0L)
     }
 
     private fun handlePanelUndo() {
         val ic = currentInputConnection ?: return
         val inverse = editHistory.popUndo() ?: return
+        lastInternalEditUptimeMs = SystemClock.uptimeMillis()
         applyEditDelta(ic, inverse.deletedText, inverse.insertedText)
         syncHistoryFlags()
-        refreshContextAndSuggestions()
+        refreshContextAndSuggestions(debounceMs = 0L)
     }
 
     private fun handlePanelRedo() {
         val ic = currentInputConnection ?: return
         val forward = editHistory.popRedo() ?: return
+        lastInternalEditUptimeMs = SystemClock.uptimeMillis()
         applyEditDelta(ic, forward.deletedText, forward.insertedText)
         syncHistoryFlags()
-        refreshContextAndSuggestions()
+        refreshContextAndSuggestions(debounceMs = 0L)
     }
 
     private fun applyEditDelta(ic: android.view.inputmethod.InputConnection, toDelete: String, toInsert: String) {
@@ -618,8 +679,10 @@ class HydraInputMethodService :
 
     private fun handleEnter() {
         val ic = currentInputConnection ?: return
+        lastInternalEditUptimeMs = SystemClock.uptimeMillis()
         lastSpaceTapMs = Long.MIN_VALUE
         showQuickUndoPill = false
+        currentTokenManuallyEdited = false
         val editorInfo = currentInputEditorInfo
         val actionId = editorInfo?.imeOptions?.and(EditorInfo.IME_MASK_ACTION)
             ?: EditorInfo.IME_ACTION_NONE
@@ -631,16 +694,15 @@ class HydraInputMethodService :
             ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
             ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
         }
-        (application as HydraBoardApplication).autocorrectEngine.clearUndo()
-        refreshContextAndSuggestions()
+        refreshContextAndSuggestions(debounceMs = 0L)
     }
 
-    private fun applyAutoCapIfEligible(info: EditorInfo?) {
+    private fun applyAutoCapIfEligible(info: EditorInfo?, knownBeforeCursor: String? = null) {
         if (!latestConfig.autoCapitalizeEnabled || isSensitiveField) return
         if (shiftState.activeModeId != ShiftModeRegistry.MODE_NORMAL) return
         if (isNoAutoCapInput(info)) return
 
-        val before = currentInputConnection?.getTextBeforeCursor(8, 0)?.toString().orEmpty()
+        val before = knownBeforeCursor ?: readBeforeCursor(8)
         if (shouldAutoCapitalize(before)) {
             shiftState = shiftController.enableSingleCapIfNormal()
         }
@@ -655,32 +717,52 @@ class HydraInputMethodService :
         hasSelection = !selected.isNullOrEmpty()
     }
 
-    private fun refreshPrecedingText() {
-        precedingText = if (isSensitiveField) {
-            ""
-        } else {
-            currentInputConnection?.getTextBeforeCursor(4, 0) ?: ""
-        }
+    private fun readBeforeCursor(length: Int): String {
+        if (isSensitiveField) return ""
+        return currentInputConnection?.getTextBeforeCursor(length, 0)?.toString().orEmpty()
     }
 
-    private fun refreshContextAndSuggestions() {
-        refreshPrecedingText()
+    private fun refreshContextAndSuggestions(
+        debounceMs: Long = 0L,
+        knownBeforeCursor: String? = null,
+    ) {
         val app = application as HydraBoardApplication
         if (isSensitiveField) {
+            suggestionJob?.cancel()
+            suggestionGeneration++
+            precedingText = ""
             currentSuggestions = emptyList()
             return
         }
-        val before = currentInputConnection?.getTextBeforeCursor(64, 0)?.toString().orEmpty()
+
+        val before = knownBeforeCursor ?: readBeforeCursor(64)
+        precedingText = before.takeLast(4)
         val composing = extractTrailingWord(before)
         val previousWord = extractPreviousWord(before, composing)
-        currentSuggestions = app.suggestionController.buildSuggestions(
-            composingWord = composing,
-            previousWord = previousWord,
-            slotCount = latestConfig.suggestionSlotCount,
-            emojiSuggestionEnabled = latestConfig.emojiSuggestionEnabled,
-            autocorrectEnabled = latestConfig.autocorrectEnabled,
-            isSensitiveField = isSensitiveField,
-        )
+        val slotCount = latestConfig.suggestionSlotCount
+        val emojiEnabled = latestConfig.emojiSuggestionEnabled
+        val autocorrectEnabled = latestConfig.autocorrectEnabled && !currentTokenManuallyEdited
+        val gen = ++suggestionGeneration
+
+        suggestionJob?.cancel()
+        suggestionJob = serviceScope.launch(Dispatchers.Default) {
+            if (debounceMs > 0L && composing.isNotEmpty()) {
+                delay(debounceMs)
+            }
+            val built = app.suggestionController.buildSuggestions(
+                composingWord = composing,
+                previousWord = previousWord,
+                slotCount = slotCount,
+                emojiSuggestionEnabled = emojiEnabled,
+                autocorrectEnabled = autocorrectEnabled,
+                isSensitiveField = false,
+            )
+            withContext(Dispatchers.Main.immediate) {
+                if (gen == suggestionGeneration && !isSensitiveField) {
+                    currentSuggestions = built
+                }
+            }
+        }
     }
 
     private fun syncHistoryFlags() {
@@ -701,9 +783,82 @@ class HydraInputMethodService :
 
     companion object {
         private const val DOUBLE_SPACE_WINDOW_MS = 450L
+        private const val TYPING_SUGGESTION_DEBOUNCE_MS = 18L
+        private const val INTERNAL_EDIT_GRACE_MS = 120L
         private val WORD_BOUNDARY_TRIGGERS = setOf(' ', '.', ',', '!', '?', ';', ':')
+        private val SENTENCE_END_PUNCTUATION = setOf(".", "!", "?")
 
         private fun Char.isWordChar(): Boolean = isLetter() || this == '\'' || this == '\u2019'
+
+        /**
+         * Returns the exact UTF-16 code-unit length of the trailing grapheme cluster in [beforeCursor]
+         * so a single Backspace cleanly deletes surrogate-pair emojis, skin-tone modifiers, flags,
+         * variation selectors, combining accents, and ZWJ sequences without leaving broken surrogates.
+         */
+        private fun isClusterTrailingExtend(cp: Int): Boolean {
+            if (cp == 0xFE0F || cp == 0xFE0E || cp == 0x20E3) return true
+            if (cp in 0x1F3FB..0x1F3FF) return true // Fitzpatrick skin-tone modifiers
+            if (cp in 0xE0020..0xE007F) return true // Emoji tag sequences
+            val type = Character.getType(cp)
+            return type == Character.NON_SPACING_MARK.toInt() ||
+                type == Character.ENCLOSING_MARK.toInt() ||
+                type == Character.COMBINING_SPACING_MARK.toInt()
+        }
+
+        private fun isRegionalIndicator(cp: Int): Boolean = cp in 0x1F1E6..0x1F1FF
+
+        fun lastGraphemeClusterLength(beforeCursor: String): Int {
+            if (beforeCursor.isEmpty()) return 0
+            val end = beforeCursor.length
+            var idx = end
+
+            fun stepBackOneAtom(): Boolean {
+                if (idx <= 0) return false
+                // Step over any trailing combining marks, variation selectors, skin tones, keycaps, or tags
+                while (idx > 0) {
+                    val cp = Character.codePointBefore(beforeCursor, idx)
+                    if (isClusterTrailingExtend(cp)) {
+                        idx -= Character.charCount(cp)
+                    } else {
+                        break
+                    }
+                }
+                if (idx <= 0) return true
+                // Step over the base code point
+                val baseCp = Character.codePointBefore(beforeCursor, idx)
+                idx -= Character.charCount(baseCp)
+
+                // Handle Regional Indicator flag pairs (e.g. 🇮🇳 = two consecutive RIs)
+                if (isRegionalIndicator(baseCp) && idx > 0) {
+                    var riCount = 1
+                    var scan = idx
+                    while (scan > 0) {
+                        val prevCp = Character.codePointBefore(beforeCursor, scan)
+                        if (isRegionalIndicator(prevCp)) {
+                            riCount++
+                            scan -= Character.charCount(prevCp)
+                        } else {
+                            break
+                        }
+                    }
+                    if (riCount % 2 == 0) {
+                        val pairCp = Character.codePointBefore(beforeCursor, idx)
+                        idx -= Character.charCount(pairCp)
+                    }
+                }
+                return true
+            }
+
+            stepBackOneAtom()
+
+            // Join preceding ZWJ (U+200D) emoji sequences (e.g. 👨‍👩‍👧‍👦)
+            while (idx > 0 && Character.codePointBefore(beforeCursor, idx) == 0x200D) {
+                idx -= 1 // step over ZWJ
+                if (!stepBackOneAtom()) break
+            }
+
+            return (end - idx).coerceIn(1, beforeCursor.length)
+        }
 
         fun isPasswordInput(info: EditorInfo?): Boolean {
             val inputType = info?.inputType ?: return false

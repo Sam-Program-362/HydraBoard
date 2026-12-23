@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -56,6 +55,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hydraboard.ime.model.KeyboardGeometryConfig
@@ -87,10 +87,12 @@ data class TextEditingCallbacks(
 )
 
 /**
- * Full-width in-keyboard Text-Editing Panel styled like a clean D-pad remote:
- * - Zero wasted outer margins
- * - Continuous hold-to-repeat on directional arrows and Backspace
- * - Selection-aware Copy & Cut (dimmed & disabled when no text is selected)
+ * Sleek, balanced in-keyboard Text-Editing Remote:
+ * - Zero dead spacers: symmetric 3x3 precision D-pad on the left aligned pixel-for-pixel
+ *   with a 3-row Copy / Cut / Paste rail on the right.
+ * - Continuous hold-to-repeat on directional arrows and Backspace.
+ * - Full haptic feedback across every button (respecting [KeyboardGeometryConfig.hapticEnabled]).
+ * - Selection-aware Copy & Cut (dimmed & disabled when no text is selected).
  */
 @Composable
 fun HydraTextEditingPanel(
@@ -103,8 +105,15 @@ fun HydraTextEditingPanel(
     callbacks: TextEditingCallbacks,
     modifier: Modifier = Modifier,
 ) {
+    val view = LocalView.current
     val bodyHeight = (config.keyRowHeightDp * 4f + config.verticalKeyGapDp * 3f).dp
     val canCopyOrCut = hasSelection || isSelectionMode
+
+    fun triggerTapHaptic() {
+        if (config.hapticEnabled) {
+            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        }
+    }
 
     Column(
         modifier = modifier
@@ -116,7 +125,7 @@ fun HydraTextEditingPanel(
                 top = 4.dp,
                 bottom = config.bottomPaddingDp.dp,
             ),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(config.verticalKeyGapDp.dp),
     ) {
         // Top header bar (42dp rhythm matching HydraTopStrip)
         Row(
@@ -135,7 +144,10 @@ fun HydraTextEditingPanel(
                         .size(36.dp)
                         .clip(CircleShape)
                         .background(colors.modifierKeySurface)
-                        .clickable(onClick = callbacks.onBackToKeyboard)
+                        .clickable {
+                            triggerTapHaptic()
+                            callbacks.onBackToKeyboard()
+                        }
                         .semantics { contentDescription = "Back to keyboard" },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -150,8 +162,10 @@ fun HydraTextEditingPanel(
                     Text(
                         text = "Text editing",
                         color = colors.keyLabel,
-                        fontSize = 14.sp,
+                        fontSize = 14.5.sp,
                         fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     if (isSelectionMode || hasSelection) {
                         Text(
@@ -159,6 +173,8 @@ fun HydraTextEditingPanel(
                             color = colors.accentPillSurface,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -173,38 +189,44 @@ fun HydraTextEditingPanel(
                     label = "Undo",
                     enabled = canUndo,
                     colors = colors,
-                    onClick = callbacks.onUndo,
+                    onClick = {
+                        triggerTapHaptic()
+                        callbacks.onUndo()
+                    },
                 )
                 HeaderActionPill(
                     icon = Icons.AutoMirrored.Rounded.Redo,
                     label = "Redo",
                     enabled = canRedo,
                     colors = colors,
-                    onClick = callbacks.onRedo,
+                    onClick = {
+                        triggerTapHaptic()
+                        callbacks.onRedo()
+                    },
                 )
             }
         }
 
-        // Full-width 2-column remote deck
+        // Balanced 3-row remote deck: 3x3 D-pad (left) + aligned 3-row Copy/Cut/Paste stack (right)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(bodyHeight),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            // Left: Expanded 3x3 D-pad with hold-to-repeat on arrows & backspace
+            // Left: Symmetric 3x3 precision D-pad
             Column(
                 modifier = Modifier
-                    .weight(1.48f)
+                    .weight(1.52f)
                     .fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp),
             ) {
-                // Row 1: Home | Up | End
+                // Row 1: Line start | Up | Line end
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
                     EditingIconButton(
                         icon = Icons.Rounded.FirstPage,
@@ -214,7 +236,7 @@ fun HydraTextEditingPanel(
                         hapticEnabled = config.hapticEnabled,
                         repeatable = false,
                         onAction = { callbacks.onMoveCursor(CursorDirection.LINE_START) },
-                        modifier = Modifier.weight(0.95f).fillMaxHeight(),
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
                     )
                     EditingIconButton(
                         icon = Icons.Rounded.KeyboardArrowUp,
@@ -223,9 +245,9 @@ fun HydraTextEditingPanel(
                         isModifier = false,
                         hapticEnabled = config.hapticEnabled,
                         repeatable = true,
-                        iconSizeDp = 26f,
+                        iconSizeDp = 28f,
                         onAction = { callbacks.onMoveCursor(CursorDirection.UP) },
-                        modifier = Modifier.weight(1.3f).fillMaxHeight(),
+                        modifier = Modifier.weight(1.25f).fillMaxHeight(),
                     )
                     EditingIconButton(
                         icon = Icons.Rounded.LastPage,
@@ -235,7 +257,7 @@ fun HydraTextEditingPanel(
                         hapticEnabled = config.hapticEnabled,
                         repeatable = false,
                         onAction = { callbacks.onMoveCursor(CursorDirection.LINE_END) },
-                        modifier = Modifier.weight(0.95f).fillMaxHeight(),
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
                     )
                 }
 
@@ -244,7 +266,7 @@ fun HydraTextEditingPanel(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
                     EditingIconButton(
                         icon = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
@@ -253,16 +275,19 @@ fun HydraTextEditingPanel(
                         isModifier = false,
                         hapticEnabled = config.hapticEnabled,
                         repeatable = true,
-                        iconSizeDp = 26f,
+                        iconSizeDp = 28f,
                         onAction = { callbacks.onMoveCursor(CursorDirection.LEFT) },
-                        modifier = Modifier.weight(0.95f).fillMaxHeight(),
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
                     )
                     Surface(
-                        onClick = callbacks.onToggleSelectionMode,
-                        modifier = Modifier.weight(1.3f).fillMaxHeight(),
+                        onClick = {
+                            triggerTapHaptic()
+                            callbacks.onToggleSelectionMode()
+                        },
+                        modifier = Modifier.weight(1.25f).fillMaxHeight(),
                         shape = RoundedCornerShape(12.dp),
                         color = if (isSelectionMode) colors.accentPillSurface else colors.letterKeySurface,
-                        border = if (isSelectionMode) null else BorderStroke(1.dp, colors.popupBorder),
+                        border = if (isSelectionMode) null else BorderStroke(1.2.dp, colors.popupBorder),
                     ) {
                         Row(
                             modifier = Modifier
@@ -276,7 +301,7 @@ fun HydraTextEditingPanel(
                                     imageVector = Icons.Rounded.Check,
                                     contentDescription = null,
                                     tint = colors.accentPillContent,
-                                    modifier = Modifier.size(15.dp),
+                                    modifier = Modifier.size(16.dp),
                                 )
                             }
                             Text(
@@ -285,6 +310,7 @@ fun HydraTextEditingPanel(
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
@@ -295,20 +321,29 @@ fun HydraTextEditingPanel(
                         isModifier = false,
                         hapticEnabled = config.hapticEnabled,
                         repeatable = true,
-                        iconSizeDp = 26f,
+                        iconSizeDp = 28f,
                         onAction = { callbacks.onMoveCursor(CursorDirection.RIGHT) },
-                        modifier = Modifier.weight(0.95f).fillMaxHeight(),
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
                     )
                 }
 
-                // Row 3: Calm spacer | Down | Repeatable Backspace
+                // Row 3: Select All | Down | Repeatable Backspace
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
-                    Spacer(modifier = Modifier.weight(0.95f).fillMaxHeight())
+                    EditingIconButton(
+                        icon = Icons.Rounded.SelectAll,
+                        contentDesc = "Select all",
+                        colors = colors,
+                        isModifier = true,
+                        hapticEnabled = config.hapticEnabled,
+                        repeatable = false,
+                        onAction = callbacks.onSelectAll,
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                    )
                     EditingIconButton(
                         icon = Icons.Rounded.KeyboardArrowDown,
                         contentDesc = "Cursor down",
@@ -316,9 +351,9 @@ fun HydraTextEditingPanel(
                         isModifier = false,
                         hapticEnabled = config.hapticEnabled,
                         repeatable = true,
-                        iconSizeDp = 26f,
+                        iconSizeDp = 28f,
                         onAction = { callbacks.onMoveCursor(CursorDirection.DOWN) },
-                        modifier = Modifier.weight(1.3f).fillMaxHeight(),
+                        modifier = Modifier.weight(1.25f).fillMaxHeight(),
                     )
                     EditingIconButton(
                         icon = Icons.AutoMirrored.Outlined.Backspace,
@@ -328,32 +363,27 @@ fun HydraTextEditingPanel(
                         hapticEnabled = config.hapticEnabled,
                         repeatable = true,
                         onAction = callbacks.onDelete,
-                        modifier = Modifier.weight(0.95f).fillMaxHeight(),
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
                     )
                 }
             }
 
-            // Right: Selection-aware clipboard & selection actions
+            // Right: Aligned 3-row clipboard actions (Copy, Cut, Paste)
             Column(
                 modifier = Modifier
-                    .weight(0.92f)
+                    .weight(0.88f)
                     .fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp),
             ) {
-                EditingActionRowButton(
-                    icon = Icons.Rounded.SelectAll,
-                    label = "Select all",
-                    enabled = true,
-                    colors = colors,
-                    onClick = callbacks.onSelectAll,
-                    modifier = Modifier.fillMaxWidth().weight(1f),
-                )
                 EditingActionRowButton(
                     icon = Icons.Rounded.ContentCopy,
                     label = "Copy",
                     enabled = canCopyOrCut,
                     colors = colors,
-                    onClick = callbacks.onCopy,
+                    onClick = {
+                        triggerTapHaptic()
+                        callbacks.onCopy()
+                    },
                     modifier = Modifier.fillMaxWidth().weight(1f),
                 )
                 EditingActionRowButton(
@@ -361,7 +391,10 @@ fun HydraTextEditingPanel(
                     label = "Cut",
                     enabled = canCopyOrCut,
                     colors = colors,
-                    onClick = callbacks.onCut,
+                    onClick = {
+                        triggerTapHaptic()
+                        callbacks.onCut()
+                    },
                     modifier = Modifier.fillMaxWidth().weight(1f),
                 )
                 EditingActionRowButton(
@@ -369,7 +402,10 @@ fun HydraTextEditingPanel(
                     label = "Paste",
                     enabled = true,
                     colors = colors,
-                    onClick = callbacks.onPaste,
+                    onClick = {
+                        triggerTapHaptic()
+                        callbacks.onPaste()
+                    },
                     modifier = Modifier.fillMaxWidth().weight(1f),
                 )
             }
@@ -392,11 +428,11 @@ private fun HeaderActionPill(
         color = colors.letterKeySurface,
         modifier = Modifier
             .height(34.dp)
-            .alpha(if (enabled) 1f else 0.38f),
+            .alpha(if (enabled) 1f else 0.36f),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 11.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
@@ -410,6 +446,7 @@ private fun HeaderActionPill(
                 color = colors.keyLabel,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
+                maxLines = 1,
             )
         }
     }
@@ -441,7 +478,7 @@ private fun EditingIconButton(
 
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(bg)
             .semantics { contentDescription = contentDesc }
             .pointerInput(repeatable, hapticEnabled) {
@@ -497,28 +534,29 @@ private fun EditingActionRowButton(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier.alpha(if (enabled) 1f else 0.36f),
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(12.dp),
         color = colors.letterKeySurface,
     ) {
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(horizontal = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
                 tint = colors.keyLabel,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(19.dp),
             )
             Text(
                 text = label,
                 color = colors.keyLabel,
-                fontSize = 13.5.sp,
+                fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
