@@ -51,7 +51,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -65,15 +67,20 @@ import com.hydraboard.ime.model.KeyType
 import com.hydraboard.ime.model.KeyboardGeometryConfig
 import com.hydraboard.ime.model.KeyboardPageId
 import com.hydraboard.ime.model.KeyboardRow
+import com.hydraboard.ime.model.KeyboardSurfaceMode
+import com.hydraboard.ime.model.SuggestionItem
 import com.hydraboard.ime.shift.ShiftModeController
 import com.hydraboard.ime.shift.ShiftModeOption
 import com.hydraboard.ime.shift.ShiftModeRegistry
 import com.hydraboard.ime.shift.ShiftState
+import com.hydraboard.ime.ui.editing.HydraTextEditingPanel
+import com.hydraboard.ime.ui.editing.TextEditingCallbacks
 import com.hydraboard.ime.ui.theme.HydraKeyboardColors
 import com.hydraboard.ime.ui.theme.LocalHydraKeyboardColors
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 data class HydraKeyboardCallbacks(
     val onCommitText: (String) -> Unit,
@@ -84,6 +91,12 @@ data class HydraKeyboardCallbacks(
     val onSelectShiftMode: (String) -> Unit,
     val onDismissShiftMenu: () -> Unit,
     val onSwitchPage: (KeyboardPageId) -> Unit,
+    val onSuggestionTap: (SuggestionItem) -> Unit = { item ->
+        onCommitText(if (item.isEmoji) item.text else "${item.text} ")
+    },
+    val onSpacebarCursorMove: (Int) -> Unit = {},
+    val onBackspaceSwipeDeleteWords: (Int) -> Unit = {},
+    val onOpenTextEditing: () -> Unit = {},
     val onToolbarMenuTap: () -> Unit = {},
     val onVoiceTap: () -> Unit = {},
 )
@@ -99,10 +112,33 @@ fun HydraKeyboardSurface(
     activePackId: String = LayoutRegistry.DEFAULT_ENGLISH_PACK_ID,
     shiftModeRegistry: ShiftModeRegistry? = null,
     precedingText: CharSequence = "",
-    suggestionLabels: List<String> = listOf("to", "the", "and"),
+    suggestions: List<SuggestionItem> = listOf(
+        SuggestionItem("to"),
+        SuggestionItem("the"),
+        SuggestionItem("and"),
+    ),
+    surfaceMode: KeyboardSurfaceMode = KeyboardSurfaceMode.KEYBOARD,
+    isSelectionMode: Boolean = false,
+    canUndo: Boolean = false,
+    canRedo: Boolean = false,
+    textEditingCallbacks: TextEditingCallbacks? = null,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalHydraKeyboardColors.current
+
+    if (surfaceMode == KeyboardSurfaceMode.TEXT_EDITING && textEditingCallbacks != null) {
+        HydraTextEditingPanel(
+            config = config,
+            colors = colors,
+            isSelectionMode = isSelectionMode,
+            canUndo = canUndo,
+            canRedo = canRedo,
+            callbacks = textEditingCallbacks,
+            modifier = modifier,
+        )
+        return
+    }
+
     val page = remember(layoutRegistry, activePackId, activePage) { layoutRegistry.getPage(activePage) }
     val showUppercase = shiftState.shouldDisplayUppercaseKeys(precedingText, shiftModeRegistry)
     val rowsToRender = remember(page, config.showNumberRow, activePage) {
@@ -129,11 +165,12 @@ fun HydraKeyboardSurface(
             verticalArrangement = Arrangement.spacedBy(config.verticalKeyGapDp.dp),
         ) {
             HydraTopStrip(
-                suggestions = suggestionLabels,
+                suggestions = suggestions,
                 colors = colors,
                 onMenuTap = callbacks.onToolbarMenuTap,
+                onTextEditTap = callbacks.onOpenTextEditing,
                 onVoiceTap = callbacks.onVoiceTap,
-                onSuggestionTap = { word -> callbacks.onCommitText("$word ") },
+                onSuggestionTap = callbacks.onSuggestionTap,
             )
 
             rowsToRender.forEach { row ->
@@ -174,22 +211,23 @@ fun HydraKeyboardSurface(
 
 @Composable
 private fun HydraTopStrip(
-    suggestions: List<String>,
+    suggestions: List<SuggestionItem>,
     colors: HydraKeyboardColors,
     onMenuTap: () -> Unit,
+    onTextEditTap: () -> Unit,
     onVoiceTap: () -> Unit,
-    onSuggestionTap: (String) -> Unit,
+    onSuggestionTap: (SuggestionItem) -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(42.dp)
-            .padding(horizontal = 4.dp),
+            .padding(horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
-                .size(36.dp)
+                .size(32.dp)
                 .clip(CircleShape)
                 .clickable(onClick = onMenuTap)
                 .semantics { contentDescription = "Toolbar menu" },
@@ -199,37 +237,65 @@ private fun HydraTopStrip(
                 imageVector = Icons.Rounded.Apps,
                 contentDescription = null,
                 tint = colors.keyLabel,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(19.dp),
             )
         }
+
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onTextEditTap)
+                .semantics { contentDescription = "Text editing" },
+            contentAlignment = Alignment.Center,
+        ) {
+            TextEditingCursorGlyph(
+                color = colors.keyHint,
+                modifier = Modifier.size(19.dp),
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .padding(horizontal = 2.dp)
+                .width(1.dp)
+                .height(16.dp)
+                .background(colors.stripDivider)
+        )
 
         Row(
             modifier = Modifier
                 .weight(1f)
-                .padding(horizontal = 6.dp),
+                .padding(horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            suggestions.forEachIndexed { index, word ->
+            suggestions.forEachIndexed { index, item ->
                 if (index > 0) {
                     Box(
                         modifier = Modifier
                             .width(1.dp)
-                            .height(20.dp)
+                            .height(16.dp)
                             .background(colors.stripDivider)
                     )
                 }
+                val slotModifier = if (item.isEmoji) {
+                    Modifier.width(40.dp)
+                } else {
+                    Modifier.weight(1f)
+                }
                 Box(
-                    modifier = Modifier
-                        .weight(1f)
+                    modifier = slotModifier
                         .height(36.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .clickable { onSuggestionTap(word) },
+                        .clickable { onSuggestionTap(item) }
+                        .padding(horizontal = if (item.isEmoji) 2.dp else 4.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = word,
-                        color = colors.keyLabel,
-                        fontSize = 15.sp,
+                        text = item.text,
+                        color = if (item.isPrimary) colors.accentPillSurface else colors.keyLabel,
+                        fontSize = if (item.isEmoji) 18.sp else if (suggestions.size >= 4) 13.sp else 15.sp,
+                        fontWeight = if (item.isPrimary) FontWeight.SemiBold else FontWeight.Normal,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -239,7 +305,7 @@ private fun HydraTopStrip(
 
         Box(
             modifier = Modifier
-                .size(36.dp)
+                .size(34.dp)
                 .clip(CircleShape)
                 .background(colors.letterKeySurface)
                 .clickable(onClick = onVoiceTap)
@@ -250,7 +316,7 @@ private fun HydraTopStrip(
                 imageVector = Icons.Rounded.Mic,
                 contentDescription = null,
                 tint = colors.keyLabel,
-                modifier = Modifier.size(19.dp),
+                modifier = Modifier.size(18.dp),
             )
         }
     }
@@ -377,9 +443,13 @@ private fun HydraKeyButton(
     modifier: Modifier = Modifier,
 ) {
     val view = LocalView.current
+    val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val currentCallbacks by rememberUpdatedState(callbacks)
     var isPressed by remember { mutableStateOf(false) }
+
+    val spaceGlideStepPx = with(density) { 14.dp.toPx() }
+    val backspaceSwipeStepPx = with(density) { 28.dp.toPx() }
 
     val isModifierStyle = key.keyType != KeyType.LETTER &&
         key.keyType != KeyType.SYMBOL &&
@@ -422,41 +492,115 @@ private fun HydraKeyButton(
             )
             .pointerInput(key.id, config.longPressDelayMs, config.hapticEnabled) {
                 awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
+                    val down = awaitFirstDown(requireUnconsumed = false)
                     isPressed = true
-                    if (config.hapticEnabled) {
-                        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                    }
-
-                    var holdConsumed = false
-                    val holdJob: Job? = when {
-                        key.keyType == KeyType.SHIFT -> scope.launch {
-                            delay(ShiftModeController.HOLD_MENU_DURATION_MS)
-                            holdConsumed = true
-                            currentCallbacks.onShiftHoldMenu()
+                    var holdJob: Job? = null
+                    try {
+                        if (config.hapticEnabled) {
+                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                         }
-                        key.keyType == KeyType.BACKSPACE -> scope.launch {
-                            delay(config.longPressDelayMs)
-                            holdConsumed = true
+
+                        if (key.keyType == KeyType.SPACE) {
+                            var lastX = down.position.x
+                            var accumDx = 0f
+                            var glided = false
+                            var pointerUpClean = false
                             while (true) {
-                                currentCallbacks.onBackspace()
-                                delay(55L)
+                                val event = awaitPointerEvent(PointerEventPass.Main)
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) {
+                                    pointerUpClean = !change.isConsumed
+                                    break
+                                }
+                                val dx = change.position.x - lastX
+                                lastX = change.position.x
+                                accumDx += dx
+                                while (abs(accumDx) >= spaceGlideStepPx) {
+                                    val step = if (accumDx > 0f) 1 else -1
+                                    accumDx -= step * spaceGlideStepPx
+                                    glided = true
+                                    if (config.hapticEnabled) {
+                                        view.performHapticFeedback(HapticFeedbackConstants.TEXT_HANDLE_MOVE)
+                                    }
+                                    currentCallbacks.onSpacebarCursorMove(step)
+                                }
+                                if (glided) change.consume()
                             }
+                            if (!glided && pointerUpClean) {
+                                dispatchKeyTap(key, currentCallbacks)
+                            }
+                            return@awaitEachGesture
                         }
-                        key.secondaryOutput != null -> scope.launch {
-                            delay(config.longPressDelayMs)
-                            holdConsumed = true
-                            currentCallbacks.onCommitText(key.secondaryOutput)
+
+                        var holdConsumed = false
+                        var swipeWordsCount = 0
+                        holdJob = when {
+                            key.keyType == KeyType.SHIFT -> scope.launch {
+                                delay(ShiftModeController.HOLD_MENU_DURATION_MS)
+                                holdConsumed = true
+                                currentCallbacks.onShiftHoldMenu()
+                            }
+                            key.keyType == KeyType.BACKSPACE -> scope.launch {
+                                delay(config.longPressDelayMs)
+                                if (swipeWordsCount == 0) {
+                                    holdConsumed = true
+                                    while (true) {
+                                        currentCallbacks.onBackspace()
+                                        delay(55L)
+                                    }
+                                }
+                            }
+                            key.secondaryOutput != null -> scope.launch {
+                                delay(config.longPressDelayMs)
+                                holdConsumed = true
+                                currentCallbacks.onCommitText(key.secondaryOutput)
+                            }
+                            else -> null
                         }
-                        else -> null
-                    }
 
-                    val up = waitForUpOrCancellation()
-                    holdJob?.cancel()
-                    isPressed = false
+                        if (key.keyType == KeyType.BACKSPACE) {
+                            val startX = down.position.x
+                            var pointerUpClean = false
+                            var startedSwipe = false
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Main)
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) {
+                                    pointerUpClean = !change.isConsumed
+                                    break
+                                }
+                                val dragLeft = startX - change.position.x
+                                if (dragLeft >= backspaceSwipeStepPx) {
+                                    holdJob?.cancel()
+                                    startedSwipe = true
+                                    val words = (dragLeft / backspaceSwipeStepPx).toInt().coerceAtLeast(1)
+                                    if (words != swipeWordsCount) {
+                                        swipeWordsCount = words
+                                        if (config.hapticEnabled) {
+                                            view.performHapticFeedback(HapticFeedbackConstants.TEXT_HANDLE_MOVE)
+                                        }
+                                    }
+                                    change.consume()
+                                } else if (startedSwipe) {
+                                    swipeWordsCount = 0
+                                    change.consume()
+                                }
+                            }
+                            if (swipeWordsCount > 0 && pointerUpClean) {
+                                currentCallbacks.onBackspaceSwipeDeleteWords(swipeWordsCount)
+                            } else if (!startedSwipe && pointerUpClean && !holdConsumed) {
+                                dispatchKeyTap(key, currentCallbacks)
+                            }
+                            return@awaitEachGesture
+                        }
 
-                    if (up != null && !holdConsumed) {
-                        dispatchKeyTap(key, currentCallbacks)
+                        val up = waitForUpOrCancellation()
+                        if (up != null && !holdConsumed) {
+                            dispatchKeyTap(key, currentCallbacks)
+                        }
+                    } finally {
+                        holdJob?.cancel()
+                        isPressed = false
                     }
                 }
             },
@@ -652,5 +796,40 @@ private fun dispatchKeyTap(
             // Emoji + Kaomoji keypage lands in Phase 4
         }
         else -> callbacks.onCommitText(key.outputText)
+    }
+}
+
+/**
+ * Unmistakable Gboard-style ◄I► cursor-edit glyph for the Text Editing toolbar trigger.
+ */
+@Composable
+private fun TextEditingCursorGlyph(
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val stroke = 1.7.dp.toPx()
+        // Center I-beam
+        drawLine(color, Offset(w * 0.50f, h * 0.18f), Offset(w * 0.50f, h * 0.82f), strokeWidth = stroke, cap = StrokeCap.Round)
+        drawLine(color, Offset(w * 0.36f, h * 0.18f), Offset(w * 0.64f, h * 0.18f), strokeWidth = stroke, cap = StrokeCap.Round)
+        drawLine(color, Offset(w * 0.36f, h * 0.82f), Offset(w * 0.64f, h * 0.82f), strokeWidth = stroke, cap = StrokeCap.Round)
+        // Left arrow ◄
+        val leftArrow = Path().apply {
+            moveTo(w * 0.08f, h * 0.50f)
+            lineTo(w * 0.28f, h * 0.34f)
+            lineTo(w * 0.28f, h * 0.66f)
+            close()
+        }
+        drawPath(leftArrow, color = color, style = Fill)
+        // Right arrow ►
+        val rightArrow = Path().apply {
+            moveTo(w * 0.92f, h * 0.50f)
+            lineTo(w * 0.72f, h * 0.34f)
+            lineTo(w * 0.72f, h * 0.66f)
+            close()
+        }
+        drawPath(rightArrow, color = color, style = Fill)
     }
 }

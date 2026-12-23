@@ -7,8 +7,11 @@ import com.hydraboard.ime.layout.LayoutRegistry
 import com.hydraboard.ime.model.HydraThemeMode
 import com.hydraboard.ime.model.KeyboardGeometryConfig
 import com.hydraboard.ime.model.KeyboardPageId
+import com.hydraboard.ime.model.KeyboardSurfaceMode
+import com.hydraboard.ime.model.SuggestionItem
 import com.hydraboard.ime.shift.ShiftModeRegistry
 import com.hydraboard.ime.shift.ShiftState
+import com.hydraboard.ime.ui.editing.TextEditingCallbacks
 import com.hydraboard.ime.ui.keyboard.HydraKeyboardCallbacks
 import com.hydraboard.ime.ui.keyboard.HydraKeyboardSurface
 import com.hydraboard.ime.ui.settings.HydraSettingsScreen
@@ -37,6 +40,18 @@ class HydraBoardVisualSnapshotTest {
         onSelectShiftMode = {},
         onDismissShiftMenu = {},
         onSwitchPage = {},
+    )
+
+    private val dummyTextEditCallbacks = TextEditingCallbacks(
+        onBackToKeyboard = {},
+        onMoveCursor = {},
+        onToggleSelectionMode = {},
+        onSelectAll = {},
+        onCopy = {},
+        onCut = {},
+        onPaste = {},
+        onUndo = {},
+        onRedo = {},
     )
 
     @Test
@@ -97,6 +112,83 @@ class HydraBoardVisualSnapshotTest {
             }
         }
         composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/keyboard_shift_mode_menu_dark.png")
+    }
+
+    @Test
+    fun keyboardSuggestionsFourSlotWithEmojiDark() {
+        val registry = LayoutRegistry.withBuiltInDefaults()
+        val modes = ShiftModeRegistry.withBuiltInDefaults().allModes()
+        composeRule.setContent {
+            HydraBoardTheme(themeMode = HydraThemeMode.SOFT_DARK) {
+                HydraKeyboardSurface(
+                    layoutRegistry = registry,
+                    activePage = KeyboardPageId.QWERTY,
+                    shiftState = ShiftState(),
+                    availableShiftModes = modes,
+                    config = KeyboardGeometryConfig(
+                        themeMode = HydraThemeMode.SOFT_DARK,
+                        suggestionSlotCount = 4,
+                        emojiSuggestionEnabled = true,
+                    ),
+                    suggestions = listOf(
+                        SuggestionItem("happy", isPrimary = true),
+                        SuggestionItem("happiness"),
+                        SuggestionItem("happily"),
+                        SuggestionItem("😊", isEmoji = true),
+                    ),
+                    callbacks = dummyCallbacks,
+                )
+            }
+        }
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/keyboard_suggestions_4slot_emoji_dark.png")
+    }
+
+    @Test
+    fun textEditingPanelSoftDark() {
+        val registry = LayoutRegistry.withBuiltInDefaults()
+        val modes = ShiftModeRegistry.withBuiltInDefaults().allModes()
+        composeRule.setContent {
+            HydraBoardTheme(themeMode = HydraThemeMode.SOFT_DARK) {
+                HydraKeyboardSurface(
+                    layoutRegistry = registry,
+                    activePage = KeyboardPageId.QWERTY,
+                    shiftState = ShiftState(),
+                    availableShiftModes = modes,
+                    config = KeyboardGeometryConfig(themeMode = HydraThemeMode.SOFT_DARK),
+                    surfaceMode = KeyboardSurfaceMode.TEXT_EDITING,
+                    isSelectionMode = true,
+                    canUndo = true,
+                    canRedo = false,
+                    callbacks = dummyCallbacks,
+                    textEditingCallbacks = dummyTextEditCallbacks,
+                )
+            }
+        }
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/text_editing_panel_soft_dark.png")
+    }
+
+    @Test
+    fun textEditingPanelSoftLight() {
+        val registry = LayoutRegistry.withBuiltInDefaults()
+        val modes = ShiftModeRegistry.withBuiltInDefaults().allModes()
+        composeRule.setContent {
+            HydraBoardTheme(themeMode = HydraThemeMode.SOFT_LIGHT) {
+                HydraKeyboardSurface(
+                    layoutRegistry = registry,
+                    activePage = KeyboardPageId.QWERTY,
+                    shiftState = ShiftState(),
+                    availableShiftModes = modes,
+                    config = KeyboardGeometryConfig(themeMode = HydraThemeMode.SOFT_LIGHT),
+                    surfaceMode = KeyboardSurfaceMode.TEXT_EDITING,
+                    isSelectionMode = false,
+                    canUndo = true,
+                    canRedo = true,
+                    callbacks = dummyCallbacks,
+                    textEditingCallbacks = dummyTextEditCallbacks,
+                )
+            }
+        }
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/text_editing_panel_soft_light.png")
     }
 
     @Test
