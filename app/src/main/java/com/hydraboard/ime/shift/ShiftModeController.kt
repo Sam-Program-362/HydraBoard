@@ -50,8 +50,8 @@ class ShiftModeRegistry {
         const val MODE_TITLE = "title_mode"
 
         fun withBuiltInDefaults(): ShiftModeRegistry = ShiftModeRegistry().apply {
-            registerMode(ShiftModeOption(MODE_NORMAL, "Normal", "⇧", isBuiltIn = true))
-            registerMode(ShiftModeOption(MODE_CAPS_LOCK, "CAPS", "⇪", isBuiltIn = true))
+            registerMode(ShiftModeOption(MODE_NORMAL, "Normal", "ab", isBuiltIn = true))
+            registerMode(ShiftModeOption(MODE_CAPS_LOCK, "CAPS", "AB", isBuiltIn = true))
             registerMode(ShiftModeOption(MODE_TITLE, "Title", "Aa", isBuiltIn = true))
         }
     }

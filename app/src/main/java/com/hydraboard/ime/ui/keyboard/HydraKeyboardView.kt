@@ -2,14 +2,14 @@ package com.hydraboard.ime.ui.keyboard
 
 import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,15 +22,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Backspace
+import androidx.compose.material.icons.automirrored.outlined.Backspace
 import androidx.compose.material.icons.automirrored.rounded.KeyboardReturn
 import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.KeyboardCapslock
 import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.North
 import androidx.compose.material.icons.rounded.SentimentSatisfied
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -45,7 +44,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Fill
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
@@ -113,8 +118,8 @@ fun HydraKeyboardSurface(
             .fillMaxWidth()
             .background(colors.canvas)
             .padding(
-                start = 4.dp,
-                end = 4.dp,
+                start = 6.dp,
+                end = 6.dp,
                 top = 4.dp,
                 bottom = config.bottomPaddingDp.dp,
             )
@@ -147,6 +152,7 @@ fun HydraKeyboardSurface(
             Box(
                 modifier = Modifier
                     .matchParentSize()
+                    .background(colors.popupScrim)
                     .clickable(onClick = callbacks.onDismissShiftMenu)
             )
             ShiftModePopupBar(
@@ -158,8 +164,8 @@ fun HydraKeyboardSurface(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .padding(
-                        start = 6.dp,
-                        bottom = (config.keyRowHeightDp * 2f + config.verticalKeyGapDp * 2f).dp,
+                        start = 2.dp,
+                        bottom = (config.keyRowHeightDp * 2f + config.verticalKeyGapDp * 2f + 2f).dp,
                     ),
             )
         }
@@ -193,7 +199,7 @@ private fun HydraTopStrip(
                 imageVector = Icons.Rounded.Apps,
                 contentDescription = null,
                 tint = colors.keyLabel,
-                modifier = Modifier.size(22.dp),
+                modifier = Modifier.size(20.dp),
             )
         }
 
@@ -244,7 +250,7 @@ private fun HydraTopStrip(
                 imageVector = Icons.Rounded.Mic,
                 contentDescription = null,
                 tint = colors.keyLabel,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(19.dp),
             )
         }
     }
@@ -263,19 +269,23 @@ fun ShiftModePopupBar(
     onSelectMode: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val outerRadius = 16.dp
+    val innerPadding = 5.dp
+    val innerRadius = 11.dp
+
     Surface(
         modifier = modifier
             .wrapContentWidth()
             .height(rowHeightDp.dp),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(outerRadius),
         color = colors.popupSurface,
         border = BorderStroke(1.dp, colors.popupBorder),
-        shadowElevation = 8.dp,
+        shadowElevation = 10.dp,
     ) {
         Row(
             modifier = Modifier
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 4.dp, vertical = 4.dp),
+                .padding(innerPadding),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -283,24 +293,25 @@ fun ShiftModePopupBar(
                 val selected = mode.id == activeModeId
                 val bg = if (selected) colors.accentPillSurface else Color.Transparent
                 val fg = if (selected) colors.accentPillContent else colors.keyLabel
+                val badgeColor = if (selected) colors.accentPillContent else colors.keyHint
                 Box(
                     modifier = Modifier
-                        .height((rowHeightDp - 8f).dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .height((rowHeightDp - 10f).dp)
+                        .clip(RoundedCornerShape(innerRadius))
                         .background(bg)
                         .clickable { onSelectMode(mode.id) }
                         .padding(horizontal = 12.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
                             text = mode.badgeLabel,
-                            color = fg,
+                            color = badgeColor,
                             fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Bold,
                         )
                         Text(
                             text = mode.shortLabel,
@@ -451,43 +462,75 @@ private fun HydraKeyButton(
             },
         contentAlignment = Alignment.Center,
     ) {
+        if (config.showKeyBorders && !isModifierStyle && colors.letterKeyBevel != Color.Transparent) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(colors.letterKeyBevel)
+            )
+        }
+
         if (config.showLongPressHints && !key.secondaryHint.isNullOrEmpty()) {
             Text(
                 text = key.secondaryHint,
                 color = colors.keyHint,
-                fontSize = 10.sp,
+                fontSize = 9.5.sp,
                 lineHeight = 10.sp,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(top = 3.dp, end = 4.dp),
+                    .padding(top = 4.dp, end = 5.5.dp),
+            )
+        }
+
+        if (key.keyType == KeyType.SHIFT) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 6.dp, end = 6.dp)
+                    .size(3.5.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (isTitleShiftActive) {
+                            colors.accentPillContent.copy(alpha = 0.55f)
+                        } else {
+                            colors.keyHint.copy(alpha = 0.7f)
+                        }
+                    )
             )
         }
 
         when (key.keyType) {
             KeyType.SHIFT -> {
+                val shiftDesc = when {
+                    shiftState.isTitleMode -> "Title Mode"
+                    shiftState.isCapsLock -> "Caps lock"
+                    shiftState.isSingleCap -> "Shift active"
+                    else -> "Shift"
+                }
                 if (shiftState.isTitleMode) {
                     Text(
                         text = "Aa",
                         color = contentColor,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
+                        modifier = Modifier.semantics { contentDescription = shiftDesc },
                     )
                 } else {
-                    Icon(
-                        imageVector = if (shiftState.isCapsLock) {
-                            Icons.Rounded.KeyboardCapslock
-                        } else {
-                            Icons.Rounded.North
-                        },
-                        contentDescription = when { shiftState.isTitleMode -> "Title Mode"; shiftState.isCapsLock -> "Caps lock"; shiftState.isSingleCap -> "Shift active"; else -> "Shift" },
-                        tint = contentColor,
-                        modifier = Modifier.size(22.dp),
+                    ShiftArrowGlyph(
+                        color = contentColor,
+                        filled = shiftState.isSingleCap || shiftState.isCapsLock,
+                        capsLockBar = shiftState.isCapsLock,
+                        modifier = Modifier
+                            .size(21.dp)
+                            .semantics { contentDescription = shiftDesc },
                     )
                 }
             }
             KeyType.BACKSPACE -> {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.Backspace,
+                    imageVector = Icons.AutoMirrored.Outlined.Backspace,
                     contentDescription = "Backspace",
                     tint = contentColor,
                     modifier = Modifier.size(21.dp),
@@ -498,7 +541,7 @@ private fun HydraKeyButton(
                     imageVector = Icons.AutoMirrored.Rounded.KeyboardReturn,
                     contentDescription = "Enter",
                     tint = contentColor,
-                    modifier = Modifier.size(22.dp),
+                    modifier = Modifier.size(21.dp),
                 )
             }
             KeyType.EMOJI -> {
@@ -506,7 +549,7 @@ private fun HydraKeyButton(
                     imageVector = Icons.Rounded.SentimentSatisfied,
                     contentDescription = "Emoji",
                     tint = contentColor,
-                    modifier = Modifier.size(22.dp),
+                    modifier = Modifier.size(21.dp),
                 )
             }
             KeyType.SPACE -> {
@@ -529,6 +572,61 @@ private fun HydraKeyButton(
                     fontWeight = FontWeight.Normal,
                 )
             }
+        }
+    }
+}
+
+/**
+ * Gboard-style thick-outlined hollow Shift arrow matching the stroke weight of Outlined Backspace.
+ */
+@Composable
+private fun ShiftArrowGlyph(
+    color: Color,
+    filled: Boolean,
+    capsLockBar: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val bottomY = if (capsLockBar) h * 0.72f else h * 0.84f
+        val headY = h * 0.46f
+        val topY = h * 0.14f
+
+        val arrowPath = Path().apply {
+            moveTo(w * 0.50f, topY)
+            lineTo(w * 0.86f, headY)
+            lineTo(w * 0.66f, headY)
+            lineTo(w * 0.66f, bottomY)
+            lineTo(w * 0.34f, bottomY)
+            lineTo(w * 0.34f, headY)
+            lineTo(w * 0.14f, headY)
+            close()
+        }
+
+        if (filled) {
+            drawPath(path = arrowPath, color = color, style = Fill)
+        } else {
+            drawPath(
+                path = arrowPath,
+                color = color,
+                style = Stroke(
+                    width = 1.85.dp.toPx(),
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round,
+                ),
+            )
+        }
+
+        if (capsLockBar) {
+            val barY = h * 0.88f
+            drawLine(
+                color = color,
+                start = Offset(w * 0.30f, barY),
+                end = Offset(w * 0.70f, barY),
+                strokeWidth = 2.dp.toPx(),
+                cap = StrokeCap.Round,
+            )
         }
     }
 }
