@@ -49,7 +49,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.text.BreakIterator
 
 class HydraInputMethodService :
     InputMethodService(),
@@ -796,29 +795,69 @@ class HydraInputMethodService :
          * so a single Backspace cleanly deletes surrogate-pair emojis, skin-tone modifiers, flags,
          * variation selectors, combining accents, and ZWJ sequences without leaving broken surrogates.
          */
+        private fun isClusterTrailingExtend(cp: Int): Boolean {
+            if (cp == 0xFE0F || cp == 0xFE0E || cp == 0x20E3) return true
+            if (cp in 0x1F3FB..0x1F3FF) return true // Fitzpatrick skin-tone modifiers
+            if (cp in 0xE0020..0xE007F) return true // Emoji tag sequences
+            val type = Character.getType(cp)
+            return type == Character.NON_SPACING_MARK.toInt() ||
+                type == Character.ENCLOSING_MARK.toInt() ||
+                type == Character.COMBINING_SPACING_MARK.toInt()
+        }
+
+        private fun isRegionalIndicator(cp: Int): Boolean = cp in 0x1F1E6..0x1F1FF
+
         fun lastGraphemeClusterLength(beforeCursor: String): Int {
             if (beforeCursor.isEmpty()) return 0
-            val iterator = BreakIterator.getCharacterInstance()
-            iterator.setText(beforeCursor)
-            val end = iterator.last()
-            var start = iterator.previous()
-            if (start == BreakIterator.DONE || start < 0) return beforeCursor.length
+            val end = beforeCursor.length
+            var idx = end
 
-            // Defensive guard for older ICU tables that may split ZWJ (\u200D) or VS16 (\uFE0F)
-            while (start > 0) {
-                if (beforeCursor[start] == '\uFE0F') {
-                    val prev = iterator.previous()
-                    start = if (prev != BreakIterator.DONE && prev >= 0) prev else 0
-                } else if (beforeCursor[start - 1] == '\u200D') {
-                    val beforeZwj = iterator.previous()
-                    if (beforeZwj == BreakIterator.DONE) break
-                    val prevCluster = iterator.previous()
-                    start = if (prevCluster != BreakIterator.DONE && prevCluster >= 0) prevCluster else 0
-                } else {
-                    break
+            fun stepBackOneAtom(): Boolean {
+                if (idx <= 0) return false
+                // Step over any trailing combining marks, variation selectors, skin tones, keycaps, or tags
+                while (idx > 0) {
+                    val cp = Character.codePointBefore(beforeCursor, idx)
+                    if (isClusterTrailingExtend(cp)) {
+                        idx -= Character.charCount(cp)
+                    } else {
+                        break
+                    }
                 }
+                if (idx <= 0) return true
+                // Step over the base code point
+                val baseCp = Character.codePointBefore(beforeCursor, idx)
+                idx -= Character.charCount(baseCp)
+
+                // Handle Regional Indicator flag pairs (e.g. 🇮🇳 = two consecutive RIs)
+                if (isRegionalIndicator(baseCp) && idx > 0) {
+                    var riCount = 1
+                    var scan = idx
+                    while (scan > 0) {
+                        val prevCp = Character.codePointBefore(beforeCursor, scan)
+                        if (isRegionalIndicator(prevCp)) {
+                            riCount++
+                            scan -= Character.charCount(prevCp)
+                        } else {
+                            break
+                        }
+                    }
+                    if (riCount % 2 == 0) {
+                        val pairCp = Character.codePointBefore(beforeCursor, idx)
+                        idx -= Character.charCount(pairCp)
+                    }
+                }
+                return true
             }
-            return (end - start).coerceIn(1, beforeCursor.length)
+
+            stepBackOneAtom()
+
+            // Join preceding ZWJ (U+200D) emoji sequences (e.g. 👨‍👩‍👧‍👦)
+            while (idx > 0 && Character.codePointBefore(beforeCursor, idx) == 0x200D) {
+                idx -= 1 // step over ZWJ
+                if (!stepBackOneAtom()) break
+            }
+
+            return (end - idx).coerceIn(1, beforeCursor.length)
         }
 
         fun isPasswordInput(info: EditorInfo?): Boolean {
