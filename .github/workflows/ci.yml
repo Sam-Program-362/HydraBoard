@@ -36,7 +36,7 @@ jobs:
           gradle-version: '8.11.1'
 
       - name: Run Lint, Unit Tests & Record Visual Snapshots
-        run: gradle lintDebug testDebugUnitTest recordRoborazziDebug --stacktrace
+        run: gradle lintDebug recordRoborazziDebug --stacktrace
 
       - name: Assemble Debug APK
         run: gradle assembleDebug --stacktrace

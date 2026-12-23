@@ -1,30 +1,45 @@
 package com.hydraboard.ime.shift
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.util.Locale
 
 /**
  * Dynamic, extension-ready casing mode contract.
  * The 1.3s Shift Mode Menu scales its single-row width to the exact number of
  * registered modes in [ShiftModeRegistry] without requiring menu layout changes.
+ * Extensions may supply custom [transformChar] and [displayUppercase] hooks.
  */
 data class ShiftModeOption(
     val id: String,
     val shortLabel: String,
     val badgeLabel: String,
     val isBuiltIn: Boolean = true,
+    val transformChar: ((rawText: String, precedingText: CharSequence) -> String)? = null,
+    val displayUppercase: ((precedingText: CharSequence) -> Boolean)? = null,
 )
 
 class ShiftModeRegistry {
     private val modes = linkedMapOf<String, ShiftModeOption>()
+    private val _modesFlow = MutableStateFlow<List<ShiftModeOption>>(emptyList())
+    val modesFlow: StateFlow<List<ShiftModeOption>> = _modesFlow.asStateFlow()
 
     fun registerMode(option: ShiftModeOption) {
         modes[option.id] = option
+        _modesFlow.value = modes.values.toList()
     }
 
     fun unregisterMode(id: String): Boolean {
         if (modes[id]?.isBuiltIn == true) return false
-        return modes.remove(id) != null
+        val removed = modes.remove(id) != null
+        if (removed) {
+            _modesFlow.value = modes.values.toList()
+        }
+        return removed
     }
+
+    fun findMode(id: String): ShiftModeOption? = modes[id]
 
     fun allModes(): List<ShiftModeOption> = modes.values.toList()
 
@@ -50,17 +65,20 @@ data class ShiftState(
     val isSingleCap: Boolean get() = activeModeId == ShiftModeRegistry.MODE_SINGLE_CAP
     val isTitleMode: Boolean get() = activeModeId == ShiftModeRegistry.MODE_TITLE
 
-    fun shouldDisplayUppercaseKeys(precedingText: CharSequence = ""): Boolean = when (activeModeId) {
+    fun shouldDisplayUppercaseKeys(
+        precedingText: CharSequence = "",
+        registry: ShiftModeRegistry? = null,
+    ): Boolean = when (activeModeId) {
         ShiftModeRegistry.MODE_SINGLE_CAP,
         ShiftModeRegistry.MODE_CAPS_LOCK -> true
         ShiftModeRegistry.MODE_TITLE -> ShiftModeController.isWordStart(precedingText)
-        else -> false
+        else -> registry?.findMode(activeModeId)?.displayUppercase?.invoke(precedingText) ?: false
     }
 }
 
 /**
  * Pure state machine for HydraBoard's Shift key:
- * - Single tap: Normal <-> Single Cap; exits CAPS LOCK or Title Mode back to Normal.
+ * - Single tap: Normal <-> Single Cap; exits CAPS LOCK, Title Mode, or custom modes back to Normal.
  * - Double tap (within [doubleTapWindowMs]): enters CAPS LOCK (NEVER Title Mode).
  * - 1.3s hold ([HOLD_MENU_DURATION_MS]): opens the single-row dynamic Shift Mode Menu.
  */
@@ -85,11 +103,8 @@ class ShiftModeController(
             (nowMs - lastTapTimestampMs) in 0..doubleTapWindowMs
 
         state = when {
-            state.isTitleMode -> {
-                lastTapTimestampMs = Long.MIN_VALUE
-                state.copy(activeModeId = ShiftModeRegistry.MODE_NORMAL)
-            }
-            state.isCapsLock -> {
+            state.activeModeId != ShiftModeRegistry.MODE_NORMAL &&
+                state.activeModeId != ShiftModeRegistry.MODE_SINGLE_CAP -> {
                 lastTapTimestampMs = Long.MIN_VALUE
                 state.copy(activeModeId = ShiftModeRegistry.MODE_NORMAL)
             }
@@ -121,7 +136,7 @@ class ShiftModeController(
     }
 
     fun selectModeFromMenu(modeId: String): ShiftState {
-        val valid = registry.allModes().any { it.id == modeId }
+        val valid = registry.findMode(modeId) != null
         state = if (valid) {
             ShiftState(activeModeId = modeId, isModeMenuOpen = false)
         } else {
@@ -131,10 +146,6 @@ class ShiftModeController(
         return state
     }
 
-    /**
-     * Transforms a single committed character according to the active shift mode.
-     * Automatically consumes SINGLE_CAP after emitting an alphabetic character.
-     */
     fun transformInput(rawText: String, precedingText: CharSequence): String {
         if (rawText.isEmpty()) return rawText
 
@@ -158,7 +169,10 @@ class ShiftModeController(
                     rawText
                 }
             }
-            else -> rawText
+            else -> {
+                val custom = registry.findMode(state.activeModeId)?.transformChar
+                custom?.invoke(rawText, precedingText) ?: rawText
+            }
         }
     }
 

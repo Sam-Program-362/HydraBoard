@@ -1,5 +1,9 @@
 package com.hydraboard.ime.layout
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
 import com.hydraboard.ime.model.KeySpec
 import com.hydraboard.ime.model.KeyType
 import com.hydraboard.ime.model.KeyboardLayoutPack
@@ -13,7 +17,11 @@ import com.hydraboard.ime.model.KeyboardRow
  */
 class LayoutRegistry {
     private val packs = linkedMapOf<String, KeyboardLayoutPack>()
-    private var activePackId: String = DEFAULT_ENGLISH_PACK_ID
+    private val _activePackIdFlow = MutableStateFlow(DEFAULT_ENGLISH_PACK_ID)
+    val activePackIdFlow: StateFlow<String> = _activePackIdFlow.asStateFlow()
+    private var activePackId: String
+        get() = _activePackIdFlow.value
+        set(value) { _activePackIdFlow.value = value }
 
     fun registerPack(pack: KeyboardLayoutPack) {
         packs[pack.packId] = pack
@@ -219,7 +227,7 @@ class LayoutRegistry {
                         leftToggleId = "to_qwerty",
                         leftToggleType = KeyType.SYMBOLS_TOGGLE,
                         spacebarLabel = "English",
-                        secondKey = sym("<"),
+                        secondKey = KeySpec("sym_lt", "<", "<", keyType = KeyType.SYMBOL, weight = 0.95f),
                     ),
                 )
             )

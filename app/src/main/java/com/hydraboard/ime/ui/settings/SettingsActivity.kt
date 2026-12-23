@@ -67,7 +67,7 @@ class SettingsActivity : ComponentActivity() {
                         scope.launch { app.settingsRepository.updateConfig(transform) }
                     },
                     onOpenImeSettings = {
-                        startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+                        runCatching { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) }
                     },
                     onShowImePicker = {
                         val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager

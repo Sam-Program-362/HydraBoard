@@ -7,11 +7,11 @@ on:
       - 'ui-snap-*'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  release-apk:
-    name: Build & Publish Release APK
+  build-apk:
+    name: Build Release or Snapshot APK
     runs-on: ubuntu-latest
     timeout-minutes: 25
 
@@ -30,15 +30,23 @@ jobs:
         with:
           gradle-version: '8.11.1'
 
-      - name: Decode signing keystore (when configured)
+      - name: Decode signing keystore (when all 4 secrets are configured)
         id: signing
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            umask 077
             echo "$KEYSTORE_BASE64" | base64 --decode > /tmp/hydraboard-release.jks
+            chmod 600 /tmp/hydraboard-release.jks
             echo "signed=true" >> "$GITHUB_OUTPUT"
             echo "HYDRABOARD_KEYSTORE_PATH=/tmp/hydraboard-release.jks" >> "$GITHUB_ENV"
+          elif [[ "${GITHUB_REF_NAME}" == v* ]]; then
+            echo "::error::Production v* release requires KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD secrets."
+            exit 1
           else
             echo "signed=false" >> "$GITHUB_OUTPUT"
           fi
@@ -51,19 +59,39 @@ jobs:
         run: |
           if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then
             gradle assembleRelease --stacktrace
+            cp app/build/outputs/apk/release/app-release.apk /tmp/HydraBoard-${GITHUB_REF_NAME}.apk
           else
             gradle assembleDebug --stacktrace
+            cp app/build/outputs/apk/debug/app-debug.apk /tmp/HydraBoard-${GITHUB_REF_NAME}-debug.apk
           fi
 
       - name: Shred temporary keystore
         if: always()
-        run: rm -f /tmp/hydraboard-release.jks
+        run: shred -u -z /tmp/hydraboard-release.jks 2>/dev/null || rm -f /tmp/hydraboard-release.jks
+
+      - name: Upload built APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-apk
+          path: /tmp/HydraBoard-*.apk
+          retention-days: 7
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: build-apk
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download built APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: release-apk
+          path: dist
 
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           prerelease: ${{ startsWith(github.ref_name, 'ui-snap-') }}
           generate_release_notes: true
-          files: |
-            app/build/outputs/apk/release/app-release.apk
-            app/build/outputs/apk/debug/app-debug.apk
+          files: dist/*.apk

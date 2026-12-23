@@ -2,6 +2,7 @@ package com.hydraboard.ime.service
 
 import android.inputmethodservice.InputMethodService
 import android.os.SystemClock
+import android.text.InputType
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
@@ -23,7 +24,6 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.hydraboard.ime.HydraBoardApplication
-import com.hydraboard.ime.layout.LayoutRegistry
 import com.hydraboard.ime.model.KeyboardGeometryConfig
 import com.hydraboard.ime.model.KeyboardPageId
 import com.hydraboard.ime.shift.ShiftModeController
@@ -51,12 +51,13 @@ class HydraInputMethodService :
     private var shiftState by mutableStateOf(ShiftState())
     private var activePage by mutableStateOf(KeyboardPageId.QWERTY)
     private var precedingText by mutableStateOf<CharSequence>("")
+    private var isSensitiveField: Boolean = false
 
     override fun onCreate() {
         super.onCreate()
         savedStateRegistryController.performAttach()
         savedStateRegistryController.performRestore(null)
-        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+        lifecycleRegistry.currentState = Lifecycle.State.CREATED
 
         val app = application as HydraBoardApplication
         shiftController = ShiftModeController(app.shiftModeRegistry)
@@ -80,12 +81,17 @@ class HydraInputMethodService :
                 val config by app.settingsRepository.configFlow.collectAsState(
                     initial = KeyboardGeometryConfig()
                 )
+                val availableShiftModes by app.shiftModeRegistry.modesFlow.collectAsState()
+                val activePackId by app.layoutRegistry.activePackIdFlow.collectAsState()
+
                 HydraBoardTheme(themeMode = config.themeMode) {
                     HydraKeyboardSurface(
                         layoutRegistry = app.layoutRegistry,
+                        activePackId = activePackId,
                         activePage = activePage,
                         shiftState = shiftState,
-                        availableShiftModes = shiftController.availableMenuModes(),
+                        availableShiftModes = availableShiftModes,
+                        shiftModeRegistry = app.shiftModeRegistry,
                         config = config,
                         precedingText = precedingText,
                         callbacks = HydraKeyboardCallbacks(
@@ -116,20 +122,27 @@ class HydraInputMethodService :
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
-        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+        isSensitiveField = isPasswordInput(info)
+        if (lifecycleRegistry.currentState != Lifecycle.State.RESUMED) {
+            lifecycleRegistry.currentState = Lifecycle.State.RESUMED
+        }
         refreshPrecedingText()
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
         shiftState = shiftController.dismissModeMenu()
-        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
-        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+        precedingText = ""
+        isSensitiveField = false
+        if (lifecycleRegistry.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            lifecycleRegistry.currentState = Lifecycle.State.CREATED
+        }
     }
 
     override fun onDestroy() {
-        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+        precedingText = ""
+        isSensitiveField = false
+        lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
         store.clear()
         super.onDestroy()
     }
@@ -140,7 +153,9 @@ class HydraInputMethodService :
         val transformed = shiftController.transformInput(rawText, precedingText)
         shiftState = shiftController.currentState()
         ic.commitText(transformed, 1)
-        refreshPrecedingText()
+        if (!isSensitiveField) {
+            precedingText = (precedingText.toString() + transformed).takeLast(4)
+        }
     }
 
     private fun handleBackspace() {
@@ -159,7 +174,7 @@ class HydraInputMethodService :
         val editorInfo = currentInputEditorInfo
         val actionId = editorInfo?.imeOptions?.and(EditorInfo.IME_MASK_ACTION)
             ?: EditorInfo.IME_ACTION_NONE
-        val isMultiLine = (editorInfo?.inputType?.and(android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE) ?: 0) != 0
+        val isMultiLine = (editorInfo?.inputType?.and(InputType.TYPE_TEXT_FLAG_MULTI_LINE) ?: 0) != 0
 
         if (!isMultiLine && actionId != EditorInfo.IME_ACTION_NONE && actionId != EditorInfo.IME_ACTION_UNSPECIFIED) {
             ic.performEditorAction(actionId)
@@ -171,6 +186,25 @@ class HydraInputMethodService :
     }
 
     private fun refreshPrecedingText() {
-        precedingText = currentInputConnection?.getTextBeforeCursor(4, 0) ?: ""
+        precedingText = if (isSensitiveField) {
+            ""
+        } else {
+            currentInputConnection?.getTextBeforeCursor(4, 0) ?: ""
+        }
+    }
+
+    companion object {
+        fun isPasswordInput(info: EditorInfo?): Boolean {
+            val inputType = info?.inputType ?: return false
+            val clazz = inputType and InputType.TYPE_MASK_CLASS
+            val variation = inputType and InputType.TYPE_MASK_VARIATION
+            return when (clazz) {
+                InputType.TYPE_CLASS_TEXT -> variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
+                    variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
+                    variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
+                InputType.TYPE_CLASS_NUMBER -> variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD
+                else -> false
+            }
+        }
     }
 }

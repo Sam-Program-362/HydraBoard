@@ -20,5 +20,10 @@ Thumbs.db
 .env.*
 *.jks
 *.keystore
+*.p12
+*.pfx
+*.pem
+keystore.properties
+google-services.json
 .auth/
 *.enc

@@ -62,19 +62,40 @@ data class KeyboardLayoutPack(
 )
 
 data class KeyboardGeometryConfig(
-    val keyRowHeightDp: Float = 46f,
-    val horizontalKeyGapDp: Float = 4.5f,
-    val verticalKeyGapDp: Float = 8f,
-    val bottomPaddingDp: Float = 10f,
-    val keyCornerRadiusDp: Float = 8f,
-    val longPressDelayMs: Long = 320L,
+    val keyRowHeightDp: Float = DEFAULT_ROW_HEIGHT_DP,
+    val horizontalKeyGapDp: Float = DEFAULT_H_GAP_DP,
+    val verticalKeyGapDp: Float = DEFAULT_V_GAP_DP,
+    val bottomPaddingDp: Float = DEFAULT_BOTTOM_PADDING_DP,
+    val keyCornerRadiusDp: Float = DEFAULT_CORNER_RADIUS_DP,
+    val longPressDelayMs: Long = DEFAULT_LONG_PRESS_MS,
     val showNumberRow: Boolean = false,
     val showKeyBorders: Boolean = true,
     val showLongPressHints: Boolean = true,
     val hapticEnabled: Boolean = true,
     val themeMode: HydraThemeMode = HydraThemeMode.SOFT_DARK,
 ) {
+    fun sanitized(): KeyboardGeometryConfig = copy(
+        keyRowHeightDp = keyRowHeightDp.finiteOrDefault(DEFAULT_ROW_HEIGHT_DP)
+            .coerceIn(MIN_ROW_HEIGHT_DP, MAX_ROW_HEIGHT_DP),
+        horizontalKeyGapDp = horizontalKeyGapDp.finiteOrDefault(DEFAULT_H_GAP_DP)
+            .coerceIn(MIN_H_GAP_DP, MAX_H_GAP_DP),
+        verticalKeyGapDp = verticalKeyGapDp.finiteOrDefault(DEFAULT_V_GAP_DP)
+            .coerceIn(MIN_V_GAP_DP, MAX_V_GAP_DP),
+        bottomPaddingDp = bottomPaddingDp.finiteOrDefault(DEFAULT_BOTTOM_PADDING_DP)
+            .coerceIn(MIN_BOTTOM_PADDING_DP, MAX_BOTTOM_PADDING_DP),
+        keyCornerRadiusDp = keyCornerRadiusDp.finiteOrDefault(DEFAULT_CORNER_RADIUS_DP)
+            .coerceIn(MIN_CORNER_RADIUS_DP, MAX_CORNER_RADIUS_DP),
+        longPressDelayMs = longPressDelayMs.coerceIn(MIN_LONG_PRESS_MS, MAX_LONG_PRESS_MS),
+    )
+
     companion object {
+        const val DEFAULT_ROW_HEIGHT_DP = 46f
+        const val DEFAULT_H_GAP_DP = 4.5f
+        const val DEFAULT_V_GAP_DP = 8f
+        const val DEFAULT_BOTTOM_PADDING_DP = 10f
+        const val DEFAULT_CORNER_RADIUS_DP = 8f
+        const val DEFAULT_LONG_PRESS_MS = 320L
+
         const val MIN_ROW_HEIGHT_DP = 38f
         const val MAX_ROW_HEIGHT_DP = 62f
         const val MIN_H_GAP_DP = 2f
@@ -87,6 +108,8 @@ data class KeyboardGeometryConfig(
         const val MAX_CORNER_RADIUS_DP = 16f
         const val MIN_LONG_PRESS_MS = 180L
         const val MAX_LONG_PRESS_MS = 600L
-        const val SHIFT_MODE_MENU_HOLD_MS = 1300L
+
+        private fun Float.finiteOrDefault(fallback: Float): Float =
+            if (isFinite()) this else fallback
     }
 }

@@ -40,4 +40,4 @@ roborazzi-junit-rule = { group = "io.github.takahirom.roborazzi", name = "robora
 android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
-roborazzi = { id = "io.github.takahirom.roborazzi", name = "io.github.takahirom.roborazzi", version.ref = "roborazzi" }
+roborazzi = { id = "io.github.takahirom.roborazzi", version.ref = "roborazzi" }

@@ -34,59 +34,12 @@ class SettingsRepository(private val context: Context) {
     }
 
     val configFlow: Flow<KeyboardGeometryConfig> = context.hydraDataStore.data.map { prefs ->
-        val themeName = prefs[Keys.THEME_MODE]
-        val theme = HydraThemeMode.entries.firstOrNull { it.name == themeName }
-            ?: HydraThemeMode.SOFT_DARK
-        KeyboardGeometryConfig(
-            keyRowHeightDp = (prefs[Keys.KEY_ROW_HEIGHT] ?: 46f).coerceIn(
-                KeyboardGeometryConfig.MIN_ROW_HEIGHT_DP,
-                KeyboardGeometryConfig.MAX_ROW_HEIGHT_DP,
-            ),
-            horizontalKeyGapDp = (prefs[Keys.HORIZONTAL_GAP] ?: 4.5f).coerceIn(
-                KeyboardGeometryConfig.MIN_H_GAP_DP,
-                KeyboardGeometryConfig.MAX_H_GAP_DP,
-            ),
-            verticalKeyGapDp = (prefs[Keys.VERTICAL_GAP] ?: 8f).coerceIn(
-                KeyboardGeometryConfig.MIN_V_GAP_DP,
-                KeyboardGeometryConfig.MAX_V_GAP_DP,
-            ),
-            bottomPaddingDp = (prefs[Keys.BOTTOM_PADDING] ?: 10f).coerceIn(
-                KeyboardGeometryConfig.MIN_BOTTOM_PADDING_DP,
-                KeyboardGeometryConfig.MAX_BOTTOM_PADDING_DP,
-            ),
-            keyCornerRadiusDp = (prefs[Keys.CORNER_RADIUS] ?: 8f).coerceIn(
-                KeyboardGeometryConfig.MIN_CORNER_RADIUS_DP,
-                KeyboardGeometryConfig.MAX_CORNER_RADIUS_DP,
-            ),
-            longPressDelayMs = (prefs[Keys.LONG_PRESS_DELAY] ?: 320L).coerceIn(
-                KeyboardGeometryConfig.MIN_LONG_PRESS_MS,
-                KeyboardGeometryConfig.MAX_LONG_PRESS_MS,
-            ),
-            showNumberRow = prefs[Keys.SHOW_NUMBER_ROW] ?: false,
-            showKeyBorders = prefs[Keys.SHOW_KEY_BORDERS] ?: true,
-            showLongPressHints = prefs[Keys.SHOW_LONG_PRESS_HINTS] ?: true,
-            hapticEnabled = prefs[Keys.HAPTIC_ENABLED] ?: true,
-            themeMode = theme,
-        )
+        decodeConfig(prefs)
     }
 
     suspend fun updateConfig(transform: (KeyboardGeometryConfig) -> KeyboardGeometryConfig) {
         context.hydraDataStore.edit { prefs ->
-            val current = KeyboardGeometryConfig(
-                keyRowHeightDp = prefs[Keys.KEY_ROW_HEIGHT] ?: 46f,
-                horizontalKeyGapDp = prefs[Keys.HORIZONTAL_GAP] ?: 4.5f,
-                verticalKeyGapDp = prefs[Keys.VERTICAL_GAP] ?: 8f,
-                bottomPaddingDp = prefs[Keys.BOTTOM_PADDING] ?: 10f,
-                keyCornerRadiusDp = prefs[Keys.CORNER_RADIUS] ?: 8f,
-                longPressDelayMs = prefs[Keys.LONG_PRESS_DELAY] ?: 320L,
-                showNumberRow = prefs[Keys.SHOW_NUMBER_ROW] ?: false,
-                showKeyBorders = prefs[Keys.SHOW_KEY_BORDERS] ?: true,
-                showLongPressHints = prefs[Keys.SHOW_LONG_PRESS_HINTS] ?: true,
-                hapticEnabled = prefs[Keys.HAPTIC_ENABLED] ?: true,
-                themeMode = HydraThemeMode.entries.firstOrNull { it.name == prefs[Keys.THEME_MODE] }
-                    ?: HydraThemeMode.SOFT_DARK,
-            )
-            val updated = transform(current)
+            val updated = transform(decodeConfig(prefs)).sanitized()
             prefs[Keys.KEY_ROW_HEIGHT] = updated.keyRowHeightDp
             prefs[Keys.HORIZONTAL_GAP] = updated.horizontalKeyGapDp
             prefs[Keys.VERTICAL_GAP] = updated.verticalKeyGapDp
@@ -99,5 +52,23 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.HAPTIC_ENABLED] = updated.hapticEnabled
             prefs[Keys.THEME_MODE] = updated.themeMode.name
         }
+    }
+
+    private fun decodeConfig(prefs: Preferences): KeyboardGeometryConfig {
+        val theme = HydraThemeMode.entries.firstOrNull { it.name == prefs[Keys.THEME_MODE] }
+            ?: HydraThemeMode.SOFT_DARK
+        return KeyboardGeometryConfig(
+            keyRowHeightDp = prefs[Keys.KEY_ROW_HEIGHT] ?: KeyboardGeometryConfig.DEFAULT_ROW_HEIGHT_DP,
+            horizontalKeyGapDp = prefs[Keys.HORIZONTAL_GAP] ?: KeyboardGeometryConfig.DEFAULT_H_GAP_DP,
+            verticalKeyGapDp = prefs[Keys.VERTICAL_GAP] ?: KeyboardGeometryConfig.DEFAULT_V_GAP_DP,
+            bottomPaddingDp = prefs[Keys.BOTTOM_PADDING] ?: KeyboardGeometryConfig.DEFAULT_BOTTOM_PADDING_DP,
+            keyCornerRadiusDp = prefs[Keys.CORNER_RADIUS] ?: KeyboardGeometryConfig.DEFAULT_CORNER_RADIUS_DP,
+            longPressDelayMs = prefs[Keys.LONG_PRESS_DELAY] ?: KeyboardGeometryConfig.DEFAULT_LONG_PRESS_MS,
+            showNumberRow = prefs[Keys.SHOW_NUMBER_ROW] ?: false,
+            showKeyBorders = prefs[Keys.SHOW_KEY_BORDERS] ?: true,
+            showLongPressHints = prefs[Keys.SHOW_LONG_PRESS_HINTS] ?: true,
+            hapticEnabled = prefs[Keys.HAPTIC_ENABLED] ?: true,
+            themeMode = theme,
+        ).sanitized()
     }
 }

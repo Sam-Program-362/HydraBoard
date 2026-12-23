@@ -5,6 +5,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -38,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,13 +91,15 @@ fun HydraKeyboardSurface(
     availableShiftModes: List<ShiftModeOption>,
     config: KeyboardGeometryConfig,
     callbacks: HydraKeyboardCallbacks,
+    activePackId: String = LayoutRegistry.DEFAULT_ENGLISH_PACK_ID,
+    shiftModeRegistry: ShiftModeRegistry? = null,
     precedingText: CharSequence = "",
     suggestionLabels: List<String> = listOf("to", "the", "and"),
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalHydraKeyboardColors.current
-    val page = remember(layoutRegistry, activePage) { layoutRegistry.getPage(activePage) }
-    val showUppercase = shiftState.shouldDisplayUppercaseKeys(precedingText)
+    val page = remember(layoutRegistry, activePackId, activePage) { layoutRegistry.getPage(activePage) }
+    val showUppercase = shiftState.shouldDisplayUppercaseKeys(precedingText, shiftModeRegistry)
     val rowsToRender = remember(page, config.showNumberRow, activePage) {
         if (config.showNumberRow && activePage == KeyboardPageId.QWERTY) {
             listOf(layoutRegistry.numberRow()) + page.rows
@@ -268,7 +273,9 @@ fun ShiftModePopupBar(
         shadowElevation = 8.dp,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+            modifier = Modifier
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 4.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -360,6 +367,7 @@ private fun HydraKeyButton(
 ) {
     val view = LocalView.current
     val scope = rememberCoroutineScope()
+    val currentCallbacks by rememberUpdatedState(callbacks)
     var isPressed by remember { mutableStateOf(false) }
 
     val isModifierStyle = key.keyType != KeyType.LETTER &&
@@ -414,20 +422,20 @@ private fun HydraKeyButton(
                         key.keyType == KeyType.SHIFT -> scope.launch {
                             delay(ShiftModeController.HOLD_MENU_DURATION_MS)
                             holdConsumed = true
-                            callbacks.onShiftHoldMenu()
+                            currentCallbacks.onShiftHoldMenu()
                         }
                         key.keyType == KeyType.BACKSPACE -> scope.launch {
                             delay(config.longPressDelayMs)
                             holdConsumed = true
                             while (true) {
-                                callbacks.onBackspace()
+                                currentCallbacks.onBackspace()
                                 delay(55L)
                             }
                         }
                         key.secondaryOutput != null -> scope.launch {
                             delay(config.longPressDelayMs)
                             holdConsumed = true
-                            callbacks.onCommitText(key.secondaryOutput)
+                            currentCallbacks.onCommitText(key.secondaryOutput)
                         }
                         else -> null
                     }
@@ -437,7 +445,7 @@ private fun HydraKeyButton(
                     isPressed = false
 
                     if (up != null && !holdConsumed) {
-                        dispatchKeyTap(key, callbacks)
+                        dispatchKeyTap(key, currentCallbacks)
                     }
                 }
             },
@@ -471,7 +479,7 @@ private fun HydraKeyButton(
                         } else {
                             Icons.Rounded.North
                         },
-                        contentDescription = "Shift",
+                        contentDescription = when { shiftState.isTitleMode -> "Title Mode"; shiftState.isCapsLock -> "Caps lock"; shiftState.isSingleCap -> "Shift active"; else -> "Shift" },
                         tint = contentColor,
                         modifier = Modifier.size(22.dp),
                     )
@@ -531,7 +539,7 @@ private fun dispatchKeyTap(
 ) {
     when (key.keyType) {
         KeyType.SHIFT -> callbacks.onShiftTap()
-        KeyType.BACKSPACE -> callbacks.onBackspace()
+        KeyType.BACKSPACE -> currentCallbacks.onBackspace()
         KeyType.ENTER -> callbacks.onEnter()
         KeyType.SYMBOLS_TOGGLE -> {
             val target = when (key.id) {
