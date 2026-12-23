@@ -1,0 +1,550 @@
+package com.hydraboard.ime.ui.keyboard
+
+import android.view.HapticFeedbackConstants
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Backspace
+import androidx.compose.material.icons.automirrored.rounded.KeyboardReturn
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.KeyboardCapslock
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.North
+import androidx.compose.material.icons.rounded.SentimentSatisfied
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.hydraboard.ime.layout.LayoutRegistry
+import com.hydraboard.ime.model.KeySpec
+import com.hydraboard.ime.model.KeyType
+import com.hydraboard.ime.model.KeyboardGeometryConfig
+import com.hydraboard.ime.model.KeyboardPageId
+import com.hydraboard.ime.model.KeyboardRow
+import com.hydraboard.ime.shift.ShiftModeController
+import com.hydraboard.ime.shift.ShiftModeOption
+import com.hydraboard.ime.shift.ShiftModeRegistry
+import com.hydraboard.ime.shift.ShiftState
+import com.hydraboard.ime.ui.theme.HydraKeyboardColors
+import com.hydraboard.ime.ui.theme.LocalHydraKeyboardColors
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+data class HydraKeyboardCallbacks(
+    val onCommitText: (String) -> Unit,
+    val onBackspace: () -> Unit,
+    val onEnter: () -> Unit,
+    val onShiftTap: () -> Unit,
+    val onShiftHoldMenu: () -> Unit,
+    val onSelectShiftMode: (String) -> Unit,
+    val onDismissShiftMenu: () -> Unit,
+    val onSwitchPage: (KeyboardPageId) -> Unit,
+    val onToolbarMenuTap: () -> Unit = {},
+    val onVoiceTap: () -> Unit = {},
+)
+
+@Composable
+fun HydraKeyboardSurface(
+    layoutRegistry: LayoutRegistry,
+    activePage: KeyboardPageId,
+    shiftState: ShiftState,
+    availableShiftModes: List<ShiftModeOption>,
+    config: KeyboardGeometryConfig,
+    callbacks: HydraKeyboardCallbacks,
+    precedingText: CharSequence = "",
+    suggestionLabels: List<String> = listOf("to", "the", "and"),
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalHydraKeyboardColors.current
+    val page = remember(layoutRegistry, activePage) { layoutRegistry.getPage(activePage) }
+    val showUppercase = shiftState.shouldDisplayUppercaseKeys(precedingText)
+    val rowsToRender = remember(page, config.showNumberRow, activePage) {
+        if (config.showNumberRow && activePage == KeyboardPageId.QWERTY) {
+            listOf(layoutRegistry.numberRow()) + page.rows
+        } else {
+            page.rows
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(colors.canvas)
+            .padding(
+                start = 4.dp,
+                end = 4.dp,
+                top = 4.dp,
+                bottom = config.bottomPaddingDp.dp,
+            )
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(config.verticalKeyGapDp.dp),
+        ) {
+            HydraTopStrip(
+                suggestions = suggestionLabels,
+                colors = colors,
+                onMenuTap = callbacks.onToolbarMenuTap,
+                onVoiceTap = callbacks.onVoiceTap,
+                onSuggestionTap = { word -> callbacks.onCommitText("$word ") },
+            )
+
+            rowsToRender.forEach { row ->
+                HydraKeyRow(
+                    row = row,
+                    config = config,
+                    colors = colors,
+                    shiftState = shiftState,
+                    showUppercase = showUppercase,
+                    callbacks = callbacks,
+                )
+            }
+        }
+
+        if (shiftState.isModeMenuOpen) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .clickable(onClick = callbacks.onDismissShiftMenu)
+            )
+            ShiftModePopupBar(
+                modes = availableShiftModes,
+                activeModeId = shiftState.activeModeId,
+                rowHeightDp = config.keyRowHeightDp,
+                colors = colors,
+                onSelectMode = callbacks.onSelectShiftMode,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(
+                        start = 6.dp,
+                        bottom = (config.keyRowHeightDp * 2f + config.verticalKeyGapDp * 2f).dp,
+                    ),
+            )
+        }
+    }
+}
+
+@Composable
+private fun HydraTopStrip(
+    suggestions: List<String>,
+    colors: HydraKeyboardColors,
+    onMenuTap: () -> Unit,
+    onVoiceTap: () -> Unit,
+    onSuggestionTap: (String) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(42.dp)
+            .padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onMenuTap)
+                .semantics { contentDescription = "Toolbar menu" },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Apps,
+                contentDescription = null,
+                tint = colors.keyLabel,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            suggestions.forEachIndexed { index, word ->
+                if (index > 0) {
+                    Box(
+                        modifier = Modifier
+                            .width(1.dp)
+                            .height(20.dp)
+                            .background(colors.stripDivider)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(36.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { onSuggestionTap(word) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = word,
+                        color = colors.keyLabel,
+                        fontSize = 15.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(colors.letterKeySurface)
+                .clickable(onClick = onVoiceTap)
+                .semantics { contentDescription = "Voice input" },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Mic,
+                contentDescription = null,
+                tint = colors.keyLabel,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+/**
+ * Single-row, single-button-height floating Shift Mode Menu triggered by holding Shift for 1.3s.
+ * Width scales dynamically to the exact number of registered modes.
+ */
+@Composable
+fun ShiftModePopupBar(
+    modes: List<ShiftModeOption>,
+    activeModeId: String,
+    rowHeightDp: Float,
+    colors: HydraKeyboardColors,
+    onSelectMode: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier
+            .wrapContentWidth()
+            .height(rowHeightDp.dp),
+        shape = RoundedCornerShape(14.dp),
+        color = colors.popupSurface,
+        border = BorderStroke(1.dp, colors.popupBorder),
+        shadowElevation = 8.dp,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            modes.forEach { mode ->
+                val selected = mode.id == activeModeId
+                val bg = if (selected) colors.accentPillSurface else Color.Transparent
+                val fg = if (selected) colors.accentPillContent else colors.keyLabel
+                Box(
+                    modifier = Modifier
+                        .height((rowHeightDp - 8f).dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(bg)
+                        .clickable { onSelectMode(mode.id) }
+                        .padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = mode.badgeLabel,
+                            color = fg,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = mode.shortLabel,
+                            color = fg,
+                            fontSize = 13.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HydraKeyRow(
+    row: KeyboardRow,
+    config: KeyboardGeometryConfig,
+    colors: HydraKeyboardColors,
+    shiftState: ShiftState,
+    showUppercase: Boolean,
+    callbacks: HydraKeyboardCallbacks,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(config.keyRowHeightDp.dp),
+        horizontalArrangement = Arrangement.spacedBy(config.horizontalKeyGapDp.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (row.horizontalInsetWeight > 0f) {
+            Spacer(modifier = Modifier.weight(row.horizontalInsetWeight))
+        }
+
+        row.keys.forEach { key ->
+            HydraKeyButton(
+                key = key,
+                config = config,
+                colors = colors,
+                shiftState = shiftState,
+                showUppercase = showUppercase,
+                callbacks = callbacks,
+                modifier = Modifier
+                    .weight(key.weight)
+                    .fillMaxSize(),
+            )
+        }
+
+        if (row.horizontalInsetWeight > 0f) {
+            Spacer(modifier = Modifier.weight(row.horizontalInsetWeight))
+        }
+    }
+}
+
+@Composable
+private fun HydraKeyButton(
+    key: KeySpec,
+    config: KeyboardGeometryConfig,
+    colors: HydraKeyboardColors,
+    shiftState: ShiftState,
+    showUppercase: Boolean,
+    callbacks: HydraKeyboardCallbacks,
+    modifier: Modifier = Modifier,
+) {
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    var isPressed by remember { mutableStateOf(false) }
+
+    val isModifierStyle = key.keyType != KeyType.LETTER &&
+        key.keyType != KeyType.SYMBOL &&
+        key.keyType != KeyType.SPACE
+
+    val isTitleShiftActive = key.keyType == KeyType.SHIFT && shiftState.isTitleMode
+    val isCapsOrSingleShift = key.keyType == KeyType.SHIFT && (shiftState.isCapsLock || shiftState.isSingleCap)
+
+    val containerColor = when {
+        isTitleShiftActive -> colors.accentPillSurface
+        isPressed && isModifierStyle -> colors.modifierKeyPressed
+        isPressed -> colors.letterKeyPressed
+        !config.showKeyBorders && key.keyType == KeyType.LETTER -> Color.Transparent
+        isModifierStyle -> colors.modifierKeySurface
+        else -> colors.letterKeySurface
+    }
+
+    val contentColor = if (isTitleShiftActive) colors.accentPillContent else colors.keyLabel
+    val shape = if (key.isPill) {
+        CircleShape
+    } else {
+        RoundedCornerShape(config.keyCornerRadiusDp.dp)
+    }
+
+    val displayLabel = when {
+        key.keyType == KeyType.LETTER && showUppercase -> key.primaryLabel.uppercase()
+        else -> key.primaryLabel
+    }
+
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(containerColor)
+            .then(
+                if (config.showKeyBorders && isCapsOrSingleShift && !isTitleShiftActive) {
+                    Modifier.border(1.5.dp, colors.accentPillSurface, shape)
+                } else {
+                    Modifier
+                }
+            )
+            .pointerInput(key.id, config.longPressDelayMs, config.hapticEnabled) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    isPressed = true
+                    if (config.hapticEnabled) {
+                        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    }
+
+                    var holdConsumed = false
+                    val holdJob: Job? = when {
+                        key.keyType == KeyType.SHIFT -> scope.launch {
+                            delay(ShiftModeController.HOLD_MENU_DURATION_MS)
+                            holdConsumed = true
+                            callbacks.onShiftHoldMenu()
+                        }
+                        key.keyType == KeyType.BACKSPACE -> scope.launch {
+                            delay(config.longPressDelayMs)
+                            holdConsumed = true
+                            while (true) {
+                                callbacks.onBackspace()
+                                delay(55L)
+                            }
+                        }
+                        key.secondaryOutput != null -> scope.launch {
+                            delay(config.longPressDelayMs)
+                            holdConsumed = true
+                            callbacks.onCommitText(key.secondaryOutput)
+                        }
+                        else -> null
+                    }
+
+                    val up = waitForUpOrCancellation()
+                    holdJob?.cancel()
+                    isPressed = false
+
+                    if (up != null && !holdConsumed) {
+                        dispatchKeyTap(key, callbacks)
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (config.showLongPressHints && !key.secondaryHint.isNullOrEmpty()) {
+            Text(
+                text = key.secondaryHint,
+                color = colors.keyHint,
+                fontSize = 10.sp,
+                lineHeight = 10.sp,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 3.dp, end = 4.dp),
+            )
+        }
+
+        when (key.keyType) {
+            KeyType.SHIFT -> {
+                if (shiftState.isTitleMode) {
+                    Text(
+                        text = "Aa",
+                        color = contentColor,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                } else {
+                    Icon(
+                        imageVector = if (shiftState.isCapsLock) {
+                            Icons.Rounded.KeyboardCapslock
+                        } else {
+                            Icons.Rounded.North
+                        },
+                        contentDescription = "Shift",
+                        tint = contentColor,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+            KeyType.BACKSPACE -> {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.Backspace,
+                    contentDescription = "Backspace",
+                    tint = contentColor,
+                    modifier = Modifier.size(21.dp),
+                )
+            }
+            KeyType.ENTER -> {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardReturn,
+                    contentDescription = "Enter",
+                    tint = contentColor,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            KeyType.EMOJI -> {
+                Icon(
+                    imageVector = Icons.Rounded.SentimentSatisfied,
+                    contentDescription = "Emoji",
+                    tint = contentColor,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            KeyType.SPACE -> {
+                Text(
+                    text = displayLabel,
+                    color = colors.keyHint,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+            else -> {
+                Text(
+                    text = displayLabel,
+                    color = contentColor,
+                    fontSize = if (key.keyType == KeyType.SYMBOLS_TOGGLE || key.keyType == KeyType.NUMPAD_TOGGLE) {
+                        14.sp
+                    } else {
+                        21.sp
+                    },
+                    fontWeight = FontWeight.Normal,
+                )
+            }
+        }
+    }
+}
+
+private fun dispatchKeyTap(
+    key: KeySpec,
+    callbacks: HydraKeyboardCallbacks,
+) {
+    when (key.keyType) {
+        KeyType.SHIFT -> callbacks.onShiftTap()
+        KeyType.BACKSPACE -> callbacks.onBackspace()
+        KeyType.ENTER -> callbacks.onEnter()
+        KeyType.SYMBOLS_TOGGLE -> {
+            val target = when (key.id) {
+                "to_symbols_1" -> KeyboardPageId.SYMBOLS_1
+                "to_symbols_2" -> KeyboardPageId.SYMBOLS_2
+                else -> KeyboardPageId.QWERTY
+            }
+            callbacks.onSwitchPage(target)
+        }
+        KeyType.NUMPAD_TOGGLE -> callbacks.onSwitchPage(KeyboardPageId.NUMBER_PAD)
+        KeyType.EMOJI -> {
+            // Emoji + Kaomoji keypage lands in Phase 4
+        }
+        else -> callbacks.onCommitText(key.outputText)
+    }
+}
