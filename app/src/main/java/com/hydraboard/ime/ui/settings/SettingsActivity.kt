@@ -25,10 +25,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -51,6 +53,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.hydraboard.ime.HydraBoardApplication
+import com.hydraboard.ime.data.CustomDictionaryEntry
 import com.hydraboard.ime.model.HydraThemeMode
 import com.hydraboard.ime.model.KeyboardGeometryConfig
 import com.hydraboard.ime.ui.theme.HydraBoardTheme
@@ -71,15 +74,25 @@ class SettingsActivity : ComponentActivity() {
             val config by app.settingsRepository.configFlow.collectAsState(
                 initial = KeyboardGeometryConfig()
             )
+            val customEntries by app.customDictionaryRepository.entriesFlow.collectAsState(
+                initial = emptyList()
+            )
             val scope = rememberCoroutineScope()
 
             HydraBoardTheme(themeMode = config.themeMode) {
                 HydraSettingsScreen(
                     config = config,
+                    customEntries = customEntries,
                     isImeEnabled = isImeEnabledState.value,
                     isImeSelected = isImeSelectedState.value,
                     onUpdateConfig = { transform ->
                         scope.launch { app.settingsRepository.updateConfig(transform) }
+                    },
+                    onAddCustomWord = { word, shortcut ->
+                        scope.launch { app.customDictionaryRepository.addEntry(word, shortcut) }
+                    },
+                    onRemoveCustomWord = { id ->
+                        scope.launch { app.customDictionaryRepository.removeEntry(id) }
                     },
                     onOpenImeSettings = {
                         runCatching { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) }
@@ -113,10 +126,15 @@ fun HydraSettingsScreen(
     onOpenImeSettings: () -> Unit,
     onShowImePicker: () -> Unit,
     modifier: Modifier = Modifier,
+    customEntries: List<CustomDictionaryEntry> = emptyList(),
+    onAddCustomWord: (word: String, shortcut: String) -> Unit = { _, _ -> },
+    onRemoveCustomWord: (id: String) -> Unit = {},
     isImeEnabled: Boolean = false,
     isImeSelected: Boolean = false,
 ) {
     var sandboxText by remember { mutableStateOf("") }
+    var newWord by remember { mutableStateOf("") }
+    var newShortcut by remember { mutableStateOf("") }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -276,6 +294,135 @@ fun HydraSettingsScreen(
                     range = KeyboardGeometryConfig.MIN_LONG_PRESS_MS.toFloat()..KeyboardGeometryConfig.MAX_LONG_PRESS_MS.toFloat(),
                     onValueChange = { v -> onUpdateConfig { it.copy(longPressDelayMs = v.roundToInt().toLong()) } },
                 )
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Typing & Suggestions",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                SettingsToggleRow(
+                    title = "Autocorrect",
+                    subtitle = "Fix typos on space; tap Backspace to undo",
+                    checked = config.autocorrectEnabled,
+                    onCheckedChange = { c -> onUpdateConfig { it.copy(autocorrectEnabled = c) } },
+                )
+                SettingsToggleRow(
+                    title = "Auto-capitalization",
+                    subtitle = "Capitalize first word of sentences",
+                    checked = config.autoCapitalizeEnabled,
+                    onCheckedChange = { c -> onUpdateConfig { it.copy(autoCapitalizeEnabled = c) } },
+                )
+                SettingsToggleRow(
+                    title = "Double-space period",
+                    subtitle = "Tap space twice quickly to insert a period",
+                    checked = config.doubleSpacePeriodEnabled,
+                    onCheckedChange = { c -> onUpdateConfig { it.copy(doubleSpacePeriodEnabled = c) } },
+                )
+                GeometrySlider(
+                    label = "Suggestion slots",
+                    valueLabel = "${config.suggestionSlotCount} slots",
+                    value = config.suggestionSlotCount.toFloat(),
+                    range = KeyboardGeometryConfig.MIN_SUGGESTION_SLOTS.toFloat()..KeyboardGeometryConfig.MAX_SUGGESTION_SLOTS.toFloat(),
+                    onValueChange = { v -> onUpdateConfig { it.copy(suggestionSlotCount = v.roundToInt()) } },
+                )
+                SettingsToggleRow(
+                    title = "Emoji suggestion slot",
+                    subtitle = "Reserved in rightmost slot when slots > 3",
+                    checked = config.emojiSuggestionEnabled,
+                    onCheckedChange = { c -> onUpdateConfig { it.copy(emojiSuggestionEnabled = c) } },
+                )
+                SettingsToggleRow(
+                    title = "Learn typed words",
+                    subtitle = "On-device only; paused in password fields",
+                    checked = config.learnTypedWordsEnabled,
+                    onCheckedChange = { c -> onUpdateConfig { it.copy(learnTypedWordsEnabled = c) } },
+                )
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Custom Dictionary",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = newWord,
+                        onValueChange = { newWord = it },
+                        label = { Text("Word or phrase") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1.4f),
+                        shape = RoundedCornerShape(10.dp),
+                    )
+                    OutlinedTextField(
+                        value = newShortcut,
+                        onValueChange = { newShortcut = it },
+                        label = { Text("Shortcut") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(10.dp),
+                    )
+                }
+                OutlinedButton(
+                    onClick = {
+                        if (newWord.isNotBlank()) {
+                            onAddCustomWord(newWord, newShortcut)
+                            newWord = ""
+                            newShortcut = ""
+                        }
+                    },
+                    enabled = newWord.isNotBlank(),
+                    shape = RoundedCornerShape(10.dp),
+                ) {
+                    Text("Add to dictionary")
+                }
+
+                if (customEntries.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        customEntries.take(20).forEach { entry ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 2.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = entry.word,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    if (entry.shortcut.isNotBlank()) {
+                                        Text(
+                                            text = "Shortcut: ${entry.shortcut}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                                IconButton(onClick = { onRemoveCustomWord(entry.id) }) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        contentDescription = "Remove ${entry.word}",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

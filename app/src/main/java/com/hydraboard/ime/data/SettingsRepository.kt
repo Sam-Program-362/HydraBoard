@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -31,6 +32,12 @@ class SettingsRepository(private val context: Context) {
         val SHOW_LONG_PRESS_HINTS = booleanPreferencesKey("show_long_press_hints")
         val HAPTIC_ENABLED = booleanPreferencesKey("haptic_enabled")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val AUTOCORRECT_ENABLED = booleanPreferencesKey("autocorrect_enabled")
+        val AUTO_CAPITALIZE_ENABLED = booleanPreferencesKey("auto_capitalize_enabled")
+        val DOUBLE_SPACE_PERIOD_ENABLED = booleanPreferencesKey("double_space_period_enabled")
+        val SUGGESTION_SLOT_COUNT = intPreferencesKey("suggestion_slot_count")
+        val EMOJI_SUGGESTION_ENABLED = booleanPreferencesKey("emoji_suggestion_enabled")
+        val LEARN_TYPED_WORDS_ENABLED = booleanPreferencesKey("learn_typed_words_enabled")
     }
 
     val configFlow: Flow<KeyboardGeometryConfig> = context.hydraDataStore.data.map { prefs ->
@@ -51,6 +58,12 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.SHOW_LONG_PRESS_HINTS] = updated.showLongPressHints
             prefs[Keys.HAPTIC_ENABLED] = updated.hapticEnabled
             prefs[Keys.THEME_MODE] = updated.themeMode.name
+            prefs[Keys.AUTOCORRECT_ENABLED] = updated.autocorrectEnabled
+            prefs[Keys.AUTO_CAPITALIZE_ENABLED] = updated.autoCapitalizeEnabled
+            prefs[Keys.DOUBLE_SPACE_PERIOD_ENABLED] = updated.doubleSpacePeriodEnabled
+            prefs[Keys.SUGGESTION_SLOT_COUNT] = updated.suggestionSlotCount
+            prefs[Keys.EMOJI_SUGGESTION_ENABLED] = updated.emojiSuggestionEnabled
+            prefs[Keys.LEARN_TYPED_WORDS_ENABLED] = updated.learnTypedWordsEnabled
         }
     }
 
@@ -69,6 +82,13 @@ class SettingsRepository(private val context: Context) {
             showLongPressHints = prefs[Keys.SHOW_LONG_PRESS_HINTS] ?: true,
             hapticEnabled = prefs[Keys.HAPTIC_ENABLED] ?: true,
             themeMode = theme,
+            autocorrectEnabled = prefs[Keys.AUTOCORRECT_ENABLED] ?: true,
+            autoCapitalizeEnabled = prefs[Keys.AUTO_CAPITALIZE_ENABLED] ?: true,
+            doubleSpacePeriodEnabled = prefs[Keys.DOUBLE_SPACE_PERIOD_ENABLED] ?: true,
+            suggestionSlotCount = prefs[Keys.SUGGESTION_SLOT_COUNT]
+                ?: KeyboardGeometryConfig.DEFAULT_SUGGESTION_SLOTS,
+            emojiSuggestionEnabled = prefs[Keys.EMOJI_SUGGESTION_ENABLED] ?: true,
+            learnTypedWordsEnabled = prefs[Keys.LEARN_TYPED_WORDS_ENABLED] ?: true,
         ).sanitized()
     }
 }

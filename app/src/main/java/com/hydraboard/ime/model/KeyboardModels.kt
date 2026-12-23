@@ -20,12 +20,24 @@ enum class KeyboardPageId {
     NUMBER_PAD,
 }
 
+enum class KeyboardSurfaceMode {
+    KEYBOARD,
+    TEXT_EDITING,
+}
+
 enum class HydraThemeMode(val label: String) {
     SOFT_DARK("Soft Dark"),
     SOFT_LIGHT("Soft Light"),
     SYSTEM("System"),
     MATERIAL_YOU("Material You"),
 }
+
+data class SuggestionItem(
+    val text: String,
+    val isPrimary: Boolean = false,
+    val isEmoji: Boolean = false,
+    val isShortcutExpansion: Boolean = false,
+)
 
 data class KeySpec(
     val id: String,
@@ -73,6 +85,12 @@ data class KeyboardGeometryConfig(
     val showLongPressHints: Boolean = true,
     val hapticEnabled: Boolean = true,
     val themeMode: HydraThemeMode = HydraThemeMode.SOFT_DARK,
+    val autocorrectEnabled: Boolean = true,
+    val autoCapitalizeEnabled: Boolean = true,
+    val doubleSpacePeriodEnabled: Boolean = true,
+    val suggestionSlotCount: Int = DEFAULT_SUGGESTION_SLOTS,
+    val emojiSuggestionEnabled: Boolean = true,
+    val learnTypedWordsEnabled: Boolean = true,
 ) {
     fun sanitized(): KeyboardGeometryConfig = copy(
         keyRowHeightDp = keyRowHeightDp.finiteOrDefault(DEFAULT_ROW_HEIGHT_DP)
@@ -86,6 +104,7 @@ data class KeyboardGeometryConfig(
         keyCornerRadiusDp = keyCornerRadiusDp.finiteOrDefault(DEFAULT_CORNER_RADIUS_DP)
             .coerceIn(MIN_CORNER_RADIUS_DP, MAX_CORNER_RADIUS_DP),
         longPressDelayMs = longPressDelayMs.coerceIn(MIN_LONG_PRESS_MS, MAX_LONG_PRESS_MS),
+        suggestionSlotCount = suggestionSlotCount.coerceIn(MIN_SUGGESTION_SLOTS, MAX_SUGGESTION_SLOTS),
     )
 
     companion object {
@@ -95,6 +114,7 @@ data class KeyboardGeometryConfig(
         const val DEFAULT_BOTTOM_PADDING_DP = 10f
         const val DEFAULT_CORNER_RADIUS_DP = 8f
         const val DEFAULT_LONG_PRESS_MS = 320L
+        const val DEFAULT_SUGGESTION_SLOTS = 3
 
         const val MIN_ROW_HEIGHT_DP = 38f
         const val MAX_ROW_HEIGHT_DP = 62f
@@ -108,6 +128,8 @@ data class KeyboardGeometryConfig(
         const val MAX_CORNER_RADIUS_DP = 16f
         const val MIN_LONG_PRESS_MS = 180L
         const val MAX_LONG_PRESS_MS = 600L
+        const val MIN_SUGGESTION_SLOTS = 1
+        const val MAX_SUGGESTION_SLOTS = 5
 
         private fun Float.finiteOrDefault(fallback: Float): Float =
             if (isFinite()) this else fallback
