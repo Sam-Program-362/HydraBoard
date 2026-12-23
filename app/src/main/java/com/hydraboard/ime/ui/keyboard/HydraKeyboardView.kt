@@ -29,7 +29,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Backspace
 import androidx.compose.material.icons.automirrored.rounded.KeyboardReturn
 import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.SentimentSatisfied
 import androidx.compose.material3.Icon
@@ -228,7 +227,7 @@ private fun HydraTopStrip(
     ) {
         Box(
             modifier = Modifier
-                .size(34.dp)
+                .size(32.dp)
                 .clip(CircleShape)
                 .clickable(onClick = onMenuTap)
                 .semantics { contentDescription = "Toolbar menu" },
@@ -250,18 +249,24 @@ private fun HydraTopStrip(
                 .semantics { contentDescription = "Text editing" },
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                imageVector = Icons.Rounded.Edit,
-                contentDescription = null,
-                tint = colors.keyHint,
-                modifier = Modifier.size(17.dp),
+            TextEditingCursorGlyph(
+                color = colors.keyHint,
+                modifier = Modifier.size(19.dp),
             )
         }
+
+        Box(
+            modifier = Modifier
+                .padding(horizontal = 2.dp)
+                .width(1.dp)
+                .height(16.dp)
+                .background(colors.stripDivider)
+        )
 
         Row(
             modifier = Modifier
                 .weight(1f)
-                .padding(horizontal = 4.dp),
+                .padding(horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             suggestions.forEachIndexed { index, item ->
@@ -269,23 +274,27 @@ private fun HydraTopStrip(
                     Box(
                         modifier = Modifier
                             .width(1.dp)
-                            .height(18.dp)
+                            .height(16.dp)
                             .background(colors.stripDivider)
                     )
                 }
+                val slotModifier = if (item.isEmoji) {
+                    Modifier.width(40.dp)
+                } else {
+                    Modifier.weight(1f)
+                }
                 Box(
-                    modifier = Modifier
-                        .weight(if (item.isEmoji) 0.72f else 1f)
+                    modifier = slotModifier
                         .height(36.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .clickable { onSuggestionTap(item) }
-                        .padding(horizontal = 3.dp),
+                        .padding(horizontal = if (item.isEmoji) 2.dp else 4.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = item.text,
                         color = if (item.isPrimary) colors.accentPillSurface else colors.keyLabel,
-                        fontSize = if (item.isEmoji) 18.sp else if (suggestions.size >= 4) 14.sp else 15.sp,
+                        fontSize = if (item.isEmoji) 18.sp else if (suggestions.size >= 4) 13.sp else 15.sp,
                         fontWeight = if (item.isPrimary) FontWeight.SemiBold else FontWeight.Normal,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -787,5 +796,40 @@ private fun dispatchKeyTap(
             // Emoji + Kaomoji keypage lands in Phase 4
         }
         else -> callbacks.onCommitText(key.outputText)
+    }
+}
+
+/**
+ * Unmistakable Gboard-style ◄I► cursor-edit glyph for the Text Editing toolbar trigger.
+ */
+@Composable
+private fun TextEditingCursorGlyph(
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val stroke = 1.7.dp.toPx()
+        // Center I-beam
+        drawLine(color, Offset(w * 0.50f, h * 0.18f), Offset(w * 0.50f, h * 0.82f), strokeWidth = stroke, cap = StrokeCap.Round)
+        drawLine(color, Offset(w * 0.36f, h * 0.18f), Offset(w * 0.64f, h * 0.18f), strokeWidth = stroke, cap = StrokeCap.Round)
+        drawLine(color, Offset(w * 0.36f, h * 0.82f), Offset(w * 0.64f, h * 0.82f), strokeWidth = stroke, cap = StrokeCap.Round)
+        // Left arrow ◄
+        val leftArrow = Path().apply {
+            moveTo(w * 0.08f, h * 0.50f)
+            lineTo(w * 0.28f, h * 0.34f)
+            lineTo(w * 0.28f, h * 0.66f)
+            close()
+        }
+        drawPath(leftArrow, color = color, style = Fill)
+        // Right arrow ►
+        val rightArrow = Path().apply {
+            moveTo(w * 0.92f, h * 0.50f)
+            lineTo(w * 0.72f, h * 0.34f)
+            lineTo(w * 0.72f, h * 0.66f)
+            close()
+        }
+        drawPath(rightArrow, color = color, style = Fill)
     }
 }

@@ -159,6 +159,7 @@ class HydraInputMethodService :
                             },
                             onCut = ::handlePanelCut,
                             onPaste = ::handlePanelPaste,
+                            onDelete = ::handleBackspace,
                             onUndo = ::handlePanelUndo,
                             onRedo = ::handlePanelRedo,
                         ),

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,11 +17,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Backspace
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.ContentPaste
@@ -63,6 +66,7 @@ data class TextEditingCallbacks(
     val onCopy: () -> Unit,
     val onCut: () -> Unit,
     val onPaste: () -> Unit,
+    val onDelete: () -> Unit = {},
     val onUndo: () -> Unit,
     val onRedo: () -> Unit,
 )
@@ -123,12 +127,22 @@ fun HydraTextEditingPanel(
                         modifier = Modifier.size(20.dp),
                     )
                 }
-                Text(
-                    text = "Text editing",
-                    color = colors.keyLabel,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
+                Column {
+                    Text(
+                        text = "Text editing",
+                        color = colors.keyLabel,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    if (isSelectionMode) {
+                        Text(
+                            text = "Selection on",
+                            color = colors.accentPillSurface,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
             }
 
             Row(
@@ -159,10 +173,10 @@ fun HydraTextEditingPanel(
                 .height(bodyHeight),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            // Left: 4-way D-pad + Select toggle + Home/End
+            // Left: Symmetric 3x3 D-pad + Select toggle + Home/End + Delete escape hatch
             Column(
                 modifier = Modifier
-                    .weight(1.35f)
+                    .weight(1.38f)
                     .fillMaxHeight(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -187,7 +201,7 @@ fun HydraTextEditingPanel(
                         colors = colors,
                         isModifier = false,
                         onClick = { callbacks.onMoveCursor(CursorDirection.UP) },
-                        modifier = Modifier.weight(1.15f).fillMaxHeight(),
+                        modifier = Modifier.weight(1.22f).fillMaxHeight(),
                     )
                     EditingIconButton(
                         icon = Icons.Rounded.LastPage,
@@ -203,7 +217,7 @@ fun HydraTextEditingPanel(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1.1f),
+                        .weight(1f),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     EditingIconButton(
@@ -216,17 +230,32 @@ fun HydraTextEditingPanel(
                     )
                     Surface(
                         onClick = callbacks.onToggleSelectionMode,
-                        modifier = Modifier.weight(1.15f).fillMaxHeight(),
+                        modifier = Modifier.weight(1.22f).fillMaxHeight(),
                         shape = RoundedCornerShape(12.dp),
-                        color = if (isSelectionMode) colors.accentPillSurface else colors.modifierKeySurface,
-                        border = if (isSelectionMode) null else BorderStroke(1.dp, colors.stripDivider),
+                        color = if (isSelectionMode) colors.accentPillSurface else colors.letterKeySurface,
+                        border = if (isSelectionMode) null else BorderStroke(1.dp, colors.popupBorder),
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (isSelectionMode) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    tint = colors.accentPillContent,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
                             Text(
-                                text = if (isSelectionMode) "Selecting" else "Select",
+                                text = "Select",
                                 color = if (isSelectionMode) colors.accentPillContent else colors.keyLabel,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
                             )
                         }
                     }
@@ -240,19 +269,28 @@ fun HydraTextEditingPanel(
                     )
                 }
 
-                // Row 3: Down (centered wide)
+                // Row 3: Calm spacer | Down (1-column symmetric with Up) | Delete/Backspace
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    Spacer(modifier = Modifier.weight(1f).fillMaxHeight())
                     EditingIconButton(
                         icon = Icons.Rounded.KeyboardArrowDown,
                         contentDesc = "Cursor down",
                         colors = colors,
                         isModifier = false,
                         onClick = { callbacks.onMoveCursor(CursorDirection.DOWN) },
+                        modifier = Modifier.weight(1.22f).fillMaxHeight(),
+                    )
+                    EditingIconButton(
+                        icon = Icons.AutoMirrored.Outlined.Backspace,
+                        contentDesc = "Delete selection or character",
+                        colors = colors,
+                        isModifier = true,
+                        onClick = callbacks.onDelete,
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                     )
                 }
@@ -261,7 +299,7 @@ fun HydraTextEditingPanel(
             // Right: Clipboard & Selection actions
             Column(
                 modifier = Modifier
-                    .weight(0.95f)
+                    .weight(0.92f)
                     .fillMaxHeight(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
