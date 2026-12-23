@@ -93,6 +93,44 @@ class HydraBoardVisualSnapshotTest {
     }
 
     @Test
+    fun keyboardNumberPadSoftDark() {
+        val registry = LayoutRegistry.withBuiltInDefaults()
+        val modes = ShiftModeRegistry.withBuiltInDefaults().allModes()
+        composeRule.setContent {
+            HydraBoardTheme(themeMode = HydraThemeMode.SOFT_DARK) {
+                HydraKeyboardSurface(
+                    layoutRegistry = registry,
+                    activePage = KeyboardPageId.NUMBER_PAD,
+                    shiftState = ShiftState(),
+                    availableShiftModes = modes,
+                    config = KeyboardGeometryConfig(themeMode = HydraThemeMode.SOFT_DARK),
+                    callbacks = dummyCallbacks,
+                )
+            }
+        }
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/keyboard_numpad_soft_dark.png")
+    }
+
+    @Test
+    fun keyboardNumberPadSoftLight() {
+        val registry = LayoutRegistry.withBuiltInDefaults()
+        val modes = ShiftModeRegistry.withBuiltInDefaults().allModes()
+        composeRule.setContent {
+            HydraBoardTheme(themeMode = HydraThemeMode.SOFT_LIGHT) {
+                HydraKeyboardSurface(
+                    layoutRegistry = registry,
+                    activePage = KeyboardPageId.NUMBER_PAD,
+                    shiftState = ShiftState(),
+                    availableShiftModes = modes,
+                    config = KeyboardGeometryConfig(themeMode = HydraThemeMode.SOFT_LIGHT),
+                    callbacks = dummyCallbacks,
+                )
+            }
+        }
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/keyboard_numpad_soft_light.png")
+    }
+
+    @Test
     fun keyboardShiftModeMenuWithTitleMode() {
         val registry = LayoutRegistry.withBuiltInDefaults()
         val modes = ShiftModeRegistry.withBuiltInDefaults().allModes()
@@ -206,6 +244,8 @@ class HydraBoardVisualSnapshotTest {
                     availableShiftModes = modes,
                     config = KeyboardGeometryConfig(themeMode = HydraThemeMode.SOFT_DARK),
                     surfaceMode = KeyboardSurfaceMode.TOOLS_DRAWER,
+                    canUndo = true,
+                    canRedo = false,
                     callbacks = dummyCallbacks,
                 )
             }

@@ -49,6 +49,16 @@ class SpatialAutocorrectEngineTest {
     }
 
     @Test
+    fun skipsOverlongTokensAboveMaxLength() {
+        val dict = DictionaryEngine.withMinimalJvmDefaults()
+        val engine = SpatialAutocorrectEngine(dict)
+        val gibberish = "abcdefghijklnmopqrs" // 19 chars > 18
+
+        assertNull(engine.bestCorrection(gibberish, autocorrectEnabled = true))
+        assertTrue(engine.rankedCorrections(gibberish).isEmpty())
+    }
+
+    @Test
     fun expandsCustomShortcutAndRespectsCustomWord() {
         val dict = DictionaryEngine.withMinimalJvmDefaults()
         dict.updateCustomEntries(
@@ -60,7 +70,6 @@ class SpatialAutocorrectEngineTest {
         val engine = SpatialAutocorrectEngine(dict)
 
         assertEquals("On my way!", engine.bestCorrection("omw", autocorrectEnabled = true))
-        // Custom word is already exact -> should not be autocorrected away
         assertNull(engine.bestCorrection("HydraBoard", autocorrectEnabled = true))
     }
 
@@ -80,20 +89,13 @@ class SpatialAutocorrectEngineTest {
     }
 
     @Test
-    fun backspaceUndoSuppressesReAutocorrectLoopInSession() {
+    fun manuallyEditedWordSuppressionPreventsReAutocorrectLoop() {
         val dict = DictionaryEngine.withMinimalJvmDefaults()
         val engine = SpatialAutocorrectEngine(dict)
 
         assertEquals("the", engine.bestCorrection("teh", autocorrectEnabled = true))
-        engine.recordAutoCorrect(rawWord = "teh", correctedWord = "the", trailingSeparator = " ")
 
-        val undo = engine.consumeUndo()
-        assertEquals("teh", undo?.rawWord)
-        assertEquals("the", undo?.correctedWord)
-        assertEquals(" ", undo?.trailingSeparator)
-        assertNull(engine.consumeUndo())
-
-        // After Backspace-to-Undo, pressing Space again must NEVER loop back to "the"
+        engine.suppressWord("teh")
         assertTrue(engine.isSuppressedInSession("teh"))
         assertNull(engine.bestCorrection("teh", autocorrectEnabled = true))
 

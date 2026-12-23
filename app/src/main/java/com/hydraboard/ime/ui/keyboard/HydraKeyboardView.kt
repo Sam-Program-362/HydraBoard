@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Backspace
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardReturn
+import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Check
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SentimentSatisfied
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SpaceBar
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.Icon
@@ -46,7 +48,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,7 +56,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -113,13 +116,15 @@ data class HydraKeyboardCallbacks(
     val onDismissShiftMenu: () -> Unit,
     val onSwitchPage: (KeyboardPageId) -> Unit,
     val onSuggestionTap: (SuggestionItem) -> Unit = { item ->
-        onCommitText(if (item.isEmoji) item.text else "${item.text} ")
+        onCommitText("${item.text} ")
     },
     val onSpacebarCursorMove: (Int) -> Unit = {},
     val onShowInputMethodPicker: () -> Unit = {},
     val onBackspaceSwipePreview: (Int) -> Unit = {},
     val onBackspaceSwipeDeleteWords: (Int) -> Unit = {},
     val onQuickUndoTap: () -> Unit = {},
+    val onUndo: () -> Unit = {},
+    val onRedo: () -> Unit = {},
     val onOpenTextEditing: () -> Unit = {},
     val onOpenToolsDrawer: () -> Unit = {},
     val onCloseOverlay: () -> Unit = {},
@@ -133,10 +138,11 @@ private data class ActivePopupState(
     val pointerId: PointerId,
     val bounds: KeyBounds,
     val label: String,
-    val alternates: List<String> = emptyList(),
+    val alternateLayout: AlternatePopupLayout? = null,
     val selectedAlternateIndex: Int = 0,
-    val isAlternatesOpen: Boolean = false,
-)
+) {
+    val isAlternatesOpen: Boolean get() = alternateLayout != null
+}
 
 private class ActivePointerTracker(
     val pointerId: PointerId,
@@ -197,7 +203,11 @@ fun HydraKeyboardSurface(
         HydraToolsDrawerPanel(
             config = config,
             colors = colors,
+            canUndo = canUndo,
+            canRedo = canRedo,
             onBack = callbacks.onCloseOverlay,
+            onUndo = callbacks.onUndo,
+            onRedo = callbacks.onRedo,
             onOpenTextEditing = callbacks.onOpenTextEditing,
             onOpenResize = callbacks.onOpenResizeOverlay,
             onToggleNumberRow = {
@@ -247,13 +257,19 @@ fun HydraKeyboardSurface(
     val latestShowUppercase by rememberUpdatedState(showUppercase)
 
     var gridWidthPx by remember { mutableFloatStateOf(0f) }
+    val latestGridWidthPx by rememberUpdatedState(gridWidthPx)
     val rowHeightPx = with(density) { config.keyRowHeightDp.dp.toPx() }
     val hGapPx = with(density) { config.horizontalKeyGapDp.dp.toPx() }
     val vGapPx = with(density) { config.verticalKeyGapDp.dp.toPx() }
     val topStripHeightPx = with(density) { 42.dp.toPx() }
-    val spaceGlideStepPx = with(density) { 9.dp.toPx() }
+    val gridTopOffsetPx = topStripHeightPx + vGapPx
+    val latestGridTopOffsetPx by rememberUpdatedState(gridTopOffsetPx)
+    val spaceGlideStepPx = with(density) { 11.dp.toPx() }
     val backspaceSwipeStepPx = with(density) { 24.dp.toPx() }
-    val altItemWidthPx = with(density) { 38.dp.toPx() }
+    val altCellWidthPx = with(density) { 38.dp.toPx() }
+    val altCellHeightPx = with(density) { 40.dp.toPx() }
+    val altPaddingPx = with(density) { 6.dp.toPx() }
+    val altGapAboveKeyPx = with(density) { 6.dp.toPx() }
 
     val keyBounds = remember(rowsToRender, gridWidthPx, rowHeightPx, hGapPx, vGapPx) {
         KeyboardTouchEngine.computeKeyBounds(
@@ -266,8 +282,11 @@ fun HydraKeyboardSurface(
     }
     val latestKeyBounds by rememberUpdatedState(keyBounds)
 
+    // Never read pressedKeyIds or activePopup inside HydraKeyboardSurface composition scope!
+    // pressedKeyIds is read solely inside Modifier.drawBehind (Draw phase only -> 0 recompositions).
+    // activePopup is read solely inside HydraKeyPopupOverlay (isolated overlay scope).
     val pressedKeyIds = remember { mutableStateMapOf<String, Int>() }
-    var activePopup by remember { mutableStateOf<ActivePopupState?>(null) }
+    val activePopupState = remember { mutableStateOf<ActivePopupState?>(null) }
 
     fun markKeyPressed(keyId: String, pressed: Boolean) {
         val current = pressedKeyIds[keyId] ?: 0
@@ -297,6 +316,7 @@ fun HydraKeyboardSurface(
             HydraTopStrip(
                 suggestions = suggestions,
                 colors = colors,
+                hapticEnabled = config.hapticEnabled,
                 showQuickUndo = showQuickUndoPill && canUndo,
                 onMenuTap = callbacks.onOpenToolsDrawer,
                 onQuickUndoTap = callbacks.onQuickUndoTap,
@@ -309,245 +329,269 @@ fun HydraKeyboardSurface(
                 modifier = Modifier
                     .fillMaxWidth()
                     .onSizeChanged { gridWidthPx = it.width.toFloat() }
-                    .pointerInput(rowsToRender) {
+                    .pointerInput(Unit) {
                         val trackers = LinkedHashMap<PointerId, ActivePointerTracker>()
-                        awaitPointerEventScope {
-                            while (true) {
-                                val event = awaitPointerEvent(PointerEventPass.Main)
-                                val boundsSnapshot = latestKeyBounds
-                                val cfg = latestConfig
-                                val cb = latestCallbacks
+                        try {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Main)
+                                    val boundsSnapshot = latestKeyBounds
+                                    val cfg = latestConfig
+                                    val cb = latestCallbacks
+                                    val currentTopOffsetPx = latestGridTopOffsetPx
 
-                                for (change in event.changes) {
-                                    val pid = change.id
+                                    for (change in event.changes) {
+                                        val pid = change.id
 
-                                    // 1. POINTER DOWN
-                                    if (change.changedToDownIgnoreConsumed()) {
-                                        val hit = KeyboardTouchEngine.hitTest(
-                                            bounds = boundsSnapshot,
-                                            x = change.position.x,
-                                            y = change.position.y,
-                                        ) ?: continue
+                                        // 1. POINTER DOWN
+                                        if (change.changedToDownIgnoreConsumed()) {
+                                            val hit = KeyboardTouchEngine.hitTest(
+                                                bounds = boundsSnapshot,
+                                                x = change.position.x,
+                                                y = change.position.y,
+                                            ) ?: continue
 
-                                        // Two-thumb rollover: flush earlier held letter/symbol immediately
-                                        if (hit.key.keyType == KeyType.LETTER || hit.key.keyType == KeyType.SYMBOL) {
-                                            trackers.values.forEach { prev ->
-                                                val prevType = prev.bounds.key.keyType
-                                                val popupOpenForPrev = activePopup?.pointerId == prev.pointerId &&
-                                                    activePopup?.isAlternatesOpen == true
-                                                if (!prev.flushedByRollover &&
-                                                    !prev.holdConsumed &&
-                                                    !popupOpenForPrev &&
-                                                    (prevType == KeyType.LETTER || prevType == KeyType.SYMBOL)
-                                                ) {
-                                                    prev.flushedByRollover = true
-                                                    prev.holdJob?.cancel()
-                                                    dispatchKeyTap(prev.bounds.key, cb)
+                                            // Two-thumb rollover: flush earlier held letter/symbol immediately
+                                            if (hit.key.keyType == KeyType.LETTER || hit.key.keyType == KeyType.SYMBOL) {
+                                                trackers.values.forEach { prev ->
+                                                    val prevType = prev.bounds.key.keyType
+                                                    val currentPopup = activePopupState.value
+                                                    val popupOpenForPrev = currentPopup?.pointerId == prev.pointerId &&
+                                                        currentPopup.isAlternatesOpen
+                                                    if (!prev.flushedByRollover &&
+                                                        !prev.holdConsumed &&
+                                                        !popupOpenForPrev &&
+                                                        (prevType == KeyType.LETTER || prevType == KeyType.SYMBOL)
+                                                    ) {
+                                                        prev.flushedByRollover = true
+                                                        prev.holdJob?.cancel()
+                                                        dispatchKeyTap(prev.bounds.key, cb)
+                                                    }
                                                 }
                                             }
-                                        }
 
-                                        if (cfg.hapticEnabled) {
-                                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                                        }
-
-                                        val tracker = ActivePointerTracker(
-                                            pointerId = pid,
-                                            bounds = hit,
-                                            downX = change.position.x,
-                                            lastX = change.position.x,
-                                        )
-                                        trackers[pid] = tracker
-                                        markKeyPressed(hit.key.id, true)
-
-                                        // Floating preview bubble for letter & symbol keys
-                                        val isPreviewable = hit.key.keyType == KeyType.LETTER ||
-                                            hit.key.keyType == KeyType.SYMBOL
-                                        if (cfg.showKeyPopup && isPreviewable) {
-                                            val label = if (hit.key.keyType == KeyType.LETTER && latestShowUppercase) {
-                                                hit.key.primaryLabel.uppercase()
-                                            } else {
-                                                hit.key.primaryLabel
+                                            if (cfg.hapticEnabled) {
+                                                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                                             }
-                                            activePopup = ActivePopupState(
+
+                                            val tracker = ActivePointerTracker(
                                                 pointerId = pid,
                                                 bounds = hit,
-                                                label = label,
-                                                alternates = hit.key.effectiveAlternates(),
-                                                selectedAlternateIndex = 0,
-                                                isAlternatesOpen = false,
+                                                downX = change.position.x,
+                                                lastX = change.position.x,
                                             )
-                                        }
+                                            trackers[pid] = tracker
+                                            markKeyPressed(hit.key.id, true)
 
-                                        // Schedule long-press behaviors
-                                        val key = hit.key
-                                        val alternates = key.effectiveAlternates()
-                                        tracker.holdJob = when {
-                                            key.keyType == KeyType.SHIFT -> scope.launch {
-                                                delay(ShiftModeController.HOLD_MENU_DURATION_MS)
-                                                tracker.holdConsumed = true
-                                                if (cfg.hapticEnabled) {
-                                                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                                                }
-                                                latestCallbacks.onShiftHoldMenu()
-                                            }
-                                            key.keyType == KeyType.SPACE -> scope.launch {
-                                                delay(cfg.longPressDelayMs + 180L)
-                                                if (!tracker.glided) {
-                                                    tracker.holdConsumed = true
-                                                    if (cfg.hapticEnabled) {
-                                                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                                                    }
-                                                    latestCallbacks.onShowInputMethodPicker()
-                                                }
-                                            }
-                                            key.keyType == KeyType.BACKSPACE -> scope.launch {
-                                                delay(cfg.longPressDelayMs)
-                                                if (!tracker.startedBackspaceSwipe) {
-                                                    tracker.holdConsumed = true
-                                                    while (true) {
-                                                        latestCallbacks.onBackspace()
-                                                        delay(55L)
-                                                    }
-                                                }
-                                            }
-                                            alternates.isNotEmpty() -> scope.launch {
-                                                delay(cfg.longPressDelayMs)
-                                                if (!tracker.flushedByRollover) {
-                                                    tracker.holdConsumed = true
-                                                    if (cfg.hapticEnabled) {
-                                                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                                                    }
-                                                    val displayAlts = if (key.keyType == KeyType.LETTER && latestShowUppercase) {
-                                                        alternates.map { alt ->
-                                                            if (alt.length == 1 && alt[0].isLetter()) alt.uppercase() else alt
-                                                        }
-                                                    } else {
-                                                        alternates
-                                                    }
-                                                    activePopup = ActivePopupState(
-                                                        pointerId = pid,
-                                                        bounds = hit,
-                                                        label = displayAlts.first(),
-                                                        alternates = displayAlts,
-                                                        selectedAlternateIndex = 0,
-                                                        isAlternatesOpen = true,
-                                                    )
-                                                }
-                                            }
-                                            else -> null
-                                        }
-
-                                        change.consume()
-                                        continue
-                                    }
-
-                                    val tracker = trackers[pid] ?: continue
-
-                                    // 2. POINTER UP / CANCEL
-                                    if (change.changedToUpIgnoreConsumed() || !change.pressed) {
-                                        tracker.holdJob?.cancel()
-                                        markKeyPressed(tracker.bounds.key.id, false)
-                                        trackers.remove(pid)
-
-                                        val popup = activePopup
-                                        val commitAlternate = popup != null &&
-                                            popup.pointerId == pid &&
-                                            popup.isAlternatesOpen &&
-                                            popup.alternates.isNotEmpty()
-
-                                        if (popup?.pointerId == pid) {
-                                            activePopup = null
-                                        }
-
-                                        when {
-                                            commitAlternate -> {
-                                                val chosen = popup!!.alternates[
-                                                    popup.selectedAlternateIndex.coerceIn(0, popup.alternates.lastIndex)
-                                                ]
-                                                cb.onCommitText(chosen)
-                                            }
-                                            tracker.bounds.key.keyType == KeyType.BACKSPACE &&
-                                                tracker.startedBackspaceSwipe -> {
-                                                if (tracker.swipeWordCount > 0) {
-                                                    cb.onBackspaceSwipeDeleteWords(tracker.swipeWordCount)
+                                            // Floating preview bubble for letter & symbol keys
+                                            // Do not clobber another finger's open alternate popup
+                                            val otherAltOpen = activePopupState.value?.let {
+                                                it.isAlternatesOpen && it.pointerId != pid
+                                            } == true
+                                            val isPreviewable = hit.key.keyType == KeyType.LETTER ||
+                                                hit.key.keyType == KeyType.SYMBOL
+                                            if (cfg.showKeyPopup && isPreviewable && !otherAltOpen) {
+                                                val label = if (hit.key.keyType == KeyType.LETTER && latestShowUppercase) {
+                                                    hit.key.primaryLabel.uppercase()
                                                 } else {
-                                                    cb.onBackspaceSwipePreview(0)
+                                                    hit.key.primaryLabel
                                                 }
+                                                activePopupState.value = ActivePopupState(
+                                                    pointerId = pid,
+                                                    bounds = hit,
+                                                    label = label,
+                                                    alternateLayout = null,
+                                                    selectedAlternateIndex = 0,
+                                                )
                                             }
-                                            tracker.bounds.key.keyType == KeyType.SPACE -> {
-                                                if (!tracker.glided && !tracker.holdConsumed) {
+
+                                            // Schedule long-press behaviors
+                                            val key = hit.key
+                                            val alternates = key.effectiveAlternates()
+                                            tracker.holdJob = when {
+                                                key.keyType == KeyType.SHIFT -> scope.launch {
+                                                    delay(ShiftModeController.HOLD_MENU_DURATION_MS)
+                                                    tracker.holdConsumed = true
+                                                    if (latestConfig.hapticEnabled) {
+                                                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                                    }
+                                                    latestCallbacks.onShiftHoldMenu()
+                                                }
+                                                key.keyType == KeyType.SPACE -> scope.launch {
+                                                    delay(latestConfig.longPressDelayMs + 180L)
+                                                    if (!tracker.glided) {
+                                                        tracker.holdConsumed = true
+                                                        if (latestConfig.hapticEnabled) {
+                                                            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                                        }
+                                                        latestCallbacks.onShowInputMethodPicker()
+                                                    }
+                                                }
+                                                key.keyType == KeyType.BACKSPACE -> scope.launch {
+                                                    delay(latestConfig.longPressDelayMs)
+                                                    if (!tracker.startedBackspaceSwipe) {
+                                                        tracker.holdConsumed = true
+                                                        while (true) {
+                                                            latestCallbacks.onBackspace()
+                                                            delay(55L)
+                                                        }
+                                                    }
+                                                }
+                                                alternates.isNotEmpty() -> scope.launch {
+                                                    delay(latestConfig.longPressDelayMs)
+                                                    if (!tracker.flushedByRollover) {
+                                                        tracker.holdConsumed = true
+                                                        if (latestConfig.hapticEnabled) {
+                                                            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                                        }
+                                                        val displayAlts = if (key.keyType == KeyType.LETTER && latestShowUppercase) {
+                                                            alternates.map { alt ->
+                                                                if (alt.length == 1 && alt[0].isLetter()) alt.uppercase() else alt
+                                                            }
+                                                        } else {
+                                                            alternates
+                                                        }
+                                                        val layout = KeyboardTouchEngine.computeAlternatePopupLayout(
+                                                            alternates = displayAlts,
+                                                            anchorBounds = hit,
+                                                            gridWidthPx = latestGridWidthPx,
+                                                            gridTopOffsetPx = latestGridTopOffsetPx,
+                                                            cellWidthPx = altCellWidthPx,
+                                                            cellHeightPx = altCellHeightPx,
+                                                            paddingPx = altPaddingPx,
+                                                            gapAboveKeyPx = altGapAboveKeyPx,
+                                                        )
+                                                        if (layout != null) {
+                                                            activePopupState.value = ActivePopupState(
+                                                                pointerId = pid,
+                                                                bounds = hit,
+                                                                label = displayAlts.first(),
+                                                                alternateLayout = layout,
+                                                                selectedAlternateIndex = layout.defaultCellIndex,
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                                else -> null
+                                            }
+
+                                            change.consume()
+                                            continue
+                                        }
+
+                                        val tracker = trackers[pid] ?: continue
+
+                                        // 2. POINTER UP / CANCEL
+                                        if (change.changedToUpIgnoreConsumed() || !change.pressed) {
+                                            tracker.holdJob?.cancel()
+                                            markKeyPressed(tracker.bounds.key.id, false)
+                                            trackers.remove(pid)
+
+                                            val popup = activePopupState.value
+                                            val altLayout = popup?.alternateLayout
+                                            val commitAlternate = popup != null &&
+                                                popup.pointerId == pid &&
+                                                altLayout != null &&
+                                                altLayout.cells.isNotEmpty()
+
+                                            if (popup?.pointerId == pid) {
+                                                activePopupState.value = null
+                                            }
+
+                                            when {
+                                                commitAlternate -> {
+                                                    val chosen = altLayout!!.cells[
+                                                        popup!!.selectedAlternateIndex.coerceIn(0, altLayout.cells.lastIndex)
+                                                    ].text
+                                                    cb.onCommitText(chosen)
+                                                }
+                                                tracker.bounds.key.keyType == KeyType.BACKSPACE &&
+                                                    tracker.startedBackspaceSwipe -> {
+                                                    if (tracker.swipeWordCount > 0) {
+                                                        cb.onBackspaceSwipeDeleteWords(tracker.swipeWordCount)
+                                                    } else {
+                                                        cb.onBackspaceSwipePreview(0)
+                                                    }
+                                                }
+                                                tracker.bounds.key.keyType == KeyType.SPACE -> {
+                                                    if (!tracker.glided && !tracker.holdConsumed) {
+                                                        dispatchKeyTap(tracker.bounds.key, cb)
+                                                    }
+                                                }
+                                                !tracker.holdConsumed && !tracker.flushedByRollover -> {
                                                     dispatchKeyTap(tracker.bounds.key, cb)
                                                 }
                                             }
-                                            !tracker.holdConsumed && !tracker.flushedByRollover -> {
-                                                dispatchKeyTap(tracker.bounds.key, cb)
-                                            }
+
+                                            change.consume()
+                                            continue
                                         }
 
-                                        change.consume()
-                                        continue
-                                    }
-
-                                    // 3. POINTER MOVE
-                                    val keyType = tracker.bounds.key.keyType
-                                    val popup = activePopup
-                                    if (popup != null && popup.pointerId == pid && popup.isAlternatesOpen) {
-                                        val popupWidthPx = popup.alternates.size * altItemWidthPx + with(density) { 12.dp.toPx() }
-                                        val idealLeft = popup.bounds.centerX - popupWidthPx * 0.5f
-                                        val clampedLeft = idealLeft.coerceIn(0f, (gridWidthPx - popupWidthPx).coerceAtLeast(0f))
-                                        val newIdx = KeyboardTouchEngine.resolveAlternateIndex(
-                                            pointerX = change.position.x,
-                                            popupLeftPx = clampedLeft + with(density) { 6.dp.toPx() },
-                                            itemWidthPx = altItemWidthPx,
-                                            itemCount = popup.alternates.size,
-                                        )
-                                        if (newIdx != popup.selectedAlternateIndex) {
-                                            if (cfg.hapticEnabled) {
-                                                view.performHapticFeedback(HapticFeedbackConstants.TEXT_HANDLE_MOVE)
-                                            }
-                                            activePopup = popup.copy(selectedAlternateIndex = newIdx)
-                                        }
-                                        change.consume()
-                                    } else if (keyType == KeyType.SPACE) {
-                                        val dx = change.position.x - tracker.lastX
-                                        tracker.lastX = change.position.x
-                                        tracker.accumDx += dx
-                                        while (abs(tracker.accumDx) >= spaceGlideStepPx) {
-                                            val step = if (tracker.accumDx > 0f) 1 else -1
-                                            tracker.accumDx -= step * spaceGlideStepPx
-                                            tracker.glided = true
-                                            tracker.holdJob?.cancel()
-                                            if (cfg.hapticEnabled) {
-                                                view.performHapticFeedback(HapticFeedbackConstants.TEXT_HANDLE_MOVE)
-                                            }
-                                            cb.onSpacebarCursorMove(step)
-                                        }
-                                        if (tracker.glided) change.consume()
-                                    } else if (keyType == KeyType.BACKSPACE) {
-                                        val dragLeft = tracker.downX - change.position.x
-                                        if (dragLeft >= backspaceSwipeStepPx) {
-                                            tracker.holdJob?.cancel()
-                                            tracker.startedBackspaceSwipe = true
-                                            val words = (dragLeft / backspaceSwipeStepPx).toInt().coerceAtLeast(1)
-                                            if (words != tracker.swipeWordCount) {
-                                                tracker.swipeWordCount = words
+                                        // 3. POINTER MOVE
+                                        val keyType = tracker.bounds.key.keyType
+                                        val popup = activePopupState.value
+                                        val altLayout = popup?.alternateLayout
+                                        if (popup != null && popup.pointerId == pid && altLayout != null) {
+                                            val newIdx = KeyboardTouchEngine.resolveAlternateGridIndex(
+                                                layout = altLayout,
+                                                pointerX = change.position.x,
+                                                pointerYInGrid = change.position.y,
+                                                gridTopOffsetPx = currentTopOffsetPx,
+                                            )
+                                            if (newIdx != popup.selectedAlternateIndex) {
                                                 if (cfg.hapticEnabled) {
                                                     view.performHapticFeedback(HapticFeedbackConstants.TEXT_HANDLE_MOVE)
                                                 }
-                                                cb.onBackspaceSwipePreview(words)
+                                                activePopupState.value = popup.copy(selectedAlternateIndex = newIdx)
                                             }
                                             change.consume()
-                                        } else if (tracker.startedBackspaceSwipe) {
-                                            if (tracker.swipeWordCount != 0) {
-                                                tracker.swipeWordCount = 0
-                                                cb.onBackspaceSwipePreview(0)
+                                        } else if (keyType == KeyType.SPACE) {
+                                            val dx = change.position.x - tracker.lastX
+                                            tracker.lastX = change.position.x
+                                            tracker.accumDx += dx
+                                            while (abs(tracker.accumDx) >= spaceGlideStepPx) {
+                                                val step = if (tracker.accumDx > 0f) 1 else -1
+                                                tracker.accumDx -= step * spaceGlideStepPx
+                                                tracker.glided = true
+                                                tracker.holdJob?.cancel()
+                                                if (cfg.hapticEnabled) {
+                                                    view.performHapticFeedback(HapticFeedbackConstants.TEXT_HANDLE_MOVE)
+                                                }
+                                                cb.onSpacebarCursorMove(step)
                                             }
-                                            change.consume()
+                                            if (tracker.glided) change.consume()
+                                        } else if (keyType == KeyType.BACKSPACE) {
+                                            val dragLeft = tracker.downX - change.position.x
+                                            if (dragLeft >= backspaceSwipeStepPx) {
+                                                tracker.holdJob?.cancel()
+                                                tracker.startedBackspaceSwipe = true
+                                                val words = (dragLeft / backspaceSwipeStepPx).toInt().coerceAtLeast(1)
+                                                if (words != tracker.swipeWordCount) {
+                                                    tracker.swipeWordCount = words
+                                                    if (cfg.hapticEnabled) {
+                                                        view.performHapticFeedback(HapticFeedbackConstants.TEXT_HANDLE_MOVE)
+                                                    }
+                                                    cb.onBackspaceSwipePreview(words)
+                                                }
+                                                change.consume()
+                                            } else if (tracker.startedBackspaceSwipe) {
+                                                if (tracker.swipeWordCount != 0) {
+                                                    tracker.swipeWordCount = 0
+                                                    cb.onBackspaceSwipePreview(0)
+                                                }
+                                                change.consume()
+                                            }
                                         }
                                     }
                                 }
                             }
+                        } finally {
+                            trackers.values.forEach {
+                                it.holdJob?.cancel()
+                                markKeyPressed(it.bounds.key.id, false)
+                            }
+                            trackers.clear()
+                            activePopupState.value = null
                         }
                     },
                 verticalArrangement = Arrangement.spacedBy(config.verticalKeyGapDp.dp),
@@ -565,82 +609,13 @@ fun HydraKeyboardSurface(
             }
         }
 
-        // Floating key-press preview bubble OR hold-and-slide alternate picker (strictly inside keyboard surface)
-        val popup = activePopup
-        if (popup != null && gridWidthPx > 0f) {
-            val gridTopOffsetPx = topStripHeightPx + vGapPx
-            if (popup.isAlternatesOpen && popup.alternates.isNotEmpty()) {
-                val popupWidthPx = popup.alternates.size * altItemWidthPx + with(density) { 12.dp.toPx() }
-                val popupHeightPx = with(density) { 46.dp.toPx() }
-                val leftPx = (popup.bounds.centerX - popupWidthPx * 0.5f)
-                    .coerceIn(0f, (gridWidthPx - popupWidthPx).coerceAtLeast(0f))
-                val topPx = (gridTopOffsetPx + popup.bounds.top - popupHeightPx - with(density) { 6.dp.toPx() })
-                    .coerceAtLeast(0f)
-
-                Surface(
-                    modifier = Modifier
-                        .offset { IntOffset(leftPx.roundToInt(), topPx.roundToInt()) }
-                        .height(46.dp)
-                        .zIndex(20f),
-                    shape = RoundedCornerShape(14.dp),
-                    color = colors.popupSurface,
-                    border = BorderStroke(1.dp, colors.popupBorder),
-                    shadowElevation = 10.dp,
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        popup.alternates.forEachIndexed { idx, alt ->
-                            val selected = idx == popup.selectedAlternateIndex
-                            Box(
-                                modifier = Modifier
-                                    .width(38.dp)
-                                    .height(38.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(if (selected) colors.accentPillSurface else Color.Transparent),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = alt,
-                                    color = if (selected) colors.accentPillContent else colors.keyLabel,
-                                    fontSize = 19.sp,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                )
-                            }
-                        }
-                    }
-                }
-            } else {
-                val bubbleW = popup.bounds.width + with(density) { 12.dp.toPx() }
-                val bubbleH = popup.bounds.height + with(density) { 10.dp.toPx() }
-                val leftPx = (popup.bounds.centerX - bubbleW * 0.5f)
-                    .coerceIn(0f, (gridWidthPx - bubbleW).coerceAtLeast(0f))
-                val topPx = (gridTopOffsetPx + popup.bounds.top - bubbleH - with(density) { 4.dp.toPx() })
-                    .coerceAtLeast(0f)
-
-                Surface(
-                    modifier = Modifier
-                        .offset { IntOffset(leftPx.roundToInt(), topPx.roundToInt()) }
-                        .width(with(density) { bubbleW.toDp() })
-                        .height(with(density) { bubbleH.toDp() })
-                        .zIndex(20f),
-                    shape = RoundedCornerShape(12.dp),
-                    color = colors.popupSurface,
-                    border = BorderStroke(1.dp, colors.popupBorder),
-                    shadowElevation = 8.dp,
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            text = popup.label,
-                            color = colors.keyLabel,
-                            fontSize = 27.sp,
-                            fontWeight = FontWeight.Medium,
-                        )
-                    }
-                }
-            }
-        }
+        // Isolated overlay composable: popup changes recompose ONLY this overlay, never the key grid
+        HydraKeyPopupOverlay(
+            popupProvider = { activePopupState.value },
+            gridWidthPx = gridWidthPx,
+            gridTopOffsetPx = gridTopOffsetPx,
+            colors = colors,
+        )
 
         // Dynamic single-row Shift Mode Menu (triggered by 1.0s Shift hold)
         if (shiftState.isModeMenuOpen) {
@@ -656,6 +631,7 @@ fun HydraKeyboardSurface(
                 activeModeId = shiftState.activeModeId,
                 rowHeightDp = config.keyRowHeightDp,
                 colors = colors,
+                hapticEnabled = config.hapticEnabled,
                 onSelectMode = callbacks.onSelectShiftMode,
                 modifier = Modifier
                     .align(Alignment.BottomStart)
@@ -670,15 +646,121 @@ fun HydraKeyboardSurface(
 }
 
 @Composable
+private fun HydraKeyPopupOverlay(
+    popupProvider: () -> ActivePopupState?,
+    gridWidthPx: Float,
+    gridTopOffsetPx: Float,
+    colors: HydraKeyboardColors,
+) {
+    val popup = popupProvider() ?: return
+    if (gridWidthPx <= 0f) return
+    val density = LocalDensity.current
+    val altLayout = popup.alternateLayout
+
+    if (altLayout != null && altLayout.cells.isNotEmpty()) {
+        val selectedIdx = popup.selectedAlternateIndex.coerceIn(0, altLayout.cells.lastIndex)
+        val cellWidthDp = with(density) { altLayout.cellWidthPx.toDp() }
+        val cellHeightDp = with(density) { altLayout.cellHeightPx.toDp() }
+        val cellIndexByPos = remember(altLayout) {
+            HashMap<Int, Int>(altLayout.cells.size).apply {
+                altLayout.cells.forEachIndexed { idx, cell ->
+                    put(cell.row * altLayout.cols + cell.col, idx)
+                }
+            }
+        }
+
+        Surface(
+            modifier = Modifier
+                .offset { IntOffset(altLayout.popupLeftPx.roundToInt(), altLayout.popupTopPx.roundToInt()) }
+                .zIndex(20f),
+            shape = RoundedCornerShape(14.dp),
+            color = colors.popupSurface,
+            border = BorderStroke(1.dp, colors.popupBorder),
+            shadowElevation = 10.dp,
+        ) {
+            Column(
+                modifier = Modifier.padding(6.dp),
+                verticalArrangement = Arrangement.spacedBy(0.dp),
+            ) {
+                for (r in 0 until altLayout.rows) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        for (c in 0 until altLayout.cols) {
+                            val cellIdx = cellIndexByPos[r * altLayout.cols + c]
+                            if (cellIdx != null) {
+                                val cell = altLayout.cells[cellIdx]
+                                val selected = cellIdx == selectedIdx
+                                Box(
+                                    modifier = Modifier
+                                        .width(cellWidthDp)
+                                        .height(cellHeightDp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (selected) colors.accentPillSurface else Color.Transparent),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = cell.text,
+                                        color = if (selected) colors.accentPillContent else colors.keyLabel,
+                                        fontSize = 19.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    )
+                                }
+                            } else {
+                                Spacer(modifier = Modifier.width(cellWidthDp).height(cellHeightDp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        val bubbleW = popup.bounds.width + with(density) { 12.dp.toPx() }
+        val bubbleH = popup.bounds.height + with(density) { 10.dp.toPx() }
+        val leftPx = (popup.bounds.centerX - bubbleW * 0.5f)
+            .coerceIn(0f, (gridWidthPx - bubbleW).coerceAtLeast(0f))
+        val topPx = (gridTopOffsetPx + popup.bounds.top - bubbleH - with(density) { 4.dp.toPx() })
+            .coerceAtLeast(0f)
+
+        Surface(
+            modifier = Modifier
+                .offset { IntOffset(leftPx.roundToInt(), topPx.roundToInt()) }
+                .width(with(density) { bubbleW.toDp() })
+                .height(with(density) { bubbleH.toDp() })
+                .zIndex(20f),
+            shape = RoundedCornerShape(12.dp),
+            color = colors.popupSurface,
+            border = BorderStroke(1.dp, colors.popupBorder),
+            shadowElevation = 8.dp,
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    text = popup.label,
+                    color = colors.keyLabel,
+                    fontSize = 27.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun HydraTopStrip(
     suggestions: List<SuggestionItem>,
     colors: HydraKeyboardColors,
+    hapticEnabled: Boolean,
     showQuickUndo: Boolean,
     onMenuTap: () -> Unit,
     onQuickUndoTap: () -> Unit,
     onVoiceTap: () -> Unit,
     onSuggestionTap: (SuggestionItem) -> Unit,
 ) {
+    val view = LocalView.current
+    fun triggerTapHaptic() {
+        if (hapticEnabled) {
+            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        }
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -690,7 +772,10 @@ private fun HydraTopStrip(
             modifier = Modifier
                 .size(34.dp)
                 .clip(CircleShape)
-                .clickable(onClick = onMenuTap)
+                .clickable {
+                    triggerTapHaptic()
+                    onMenuTap()
+                }
                 .semantics { contentDescription = "Tools drawer" },
             contentAlignment = Alignment.Center,
         ) {
@@ -719,7 +804,10 @@ private fun HydraTopStrip(
                 horizontalArrangement = Arrangement.Start,
             ) {
                 Surface(
-                    onClick = onQuickUndoTap,
+                    onClick = {
+                        triggerTapHaptic()
+                        onQuickUndoTap()
+                    },
                     shape = CircleShape,
                     color = colors.accentPillSurface,
                     modifier = Modifier.height(32.dp),
@@ -769,7 +857,10 @@ private fun HydraTopStrip(
                         modifier = slotModifier
                             .height(36.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .clickable { onSuggestionTap(item) }
+                            .clickable {
+                                triggerTapHaptic()
+                                onSuggestionTap(item)
+                            }
                             .padding(horizontal = if (item.isEmoji) 2.dp else 4.dp),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -795,7 +886,10 @@ private fun HydraTopStrip(
                 .size(34.dp)
                 .clip(CircleShape)
                 .background(colors.letterKeySurface)
-                .clickable(onClick = onVoiceTap)
+                .clickable {
+                    triggerTapHaptic()
+                    onVoiceTap()
+                }
                 .semantics { contentDescription = "Voice input" },
             contentAlignment = Alignment.Center,
         ) {
@@ -810,13 +904,18 @@ private fun HydraTopStrip(
 }
 
 /**
- * In-keyboard Tools Drawer opened from the top-left ⊞ icon (strictly inside keyboard surface).
+ * In-keyboard Tools Drawer opened from the top-left ⊞ icon (strictly inside keyboard surface),
+ * including quick Undo / Redo header pills and tactile haptics on every tile.
  */
 @Composable
 fun HydraToolsDrawerPanel(
     config: KeyboardGeometryConfig,
     colors: HydraKeyboardColors,
+    canUndo: Boolean = false,
+    canRedo: Boolean = false,
     onBack: () -> Unit,
+    onUndo: () -> Unit = {},
+    onRedo: () -> Unit = {},
     onOpenTextEditing: () -> Unit,
     onOpenResize: () -> Unit,
     onToggleNumberRow: () -> Unit,
@@ -825,49 +924,90 @@ fun HydraToolsDrawerPanel(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val view = LocalView.current
     val bodyHeight = (config.keyRowHeightDp * 4f + config.verticalKeyGapDp * 3f).dp
+
+    fun triggerTapHaptic() {
+        if (config.hapticEnabled) {
+            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        }
+    }
 
     Column(
         modifier = modifier
             .fillMaxWidth()
             .background(colors.canvas)
             .padding(
-                start = 8.dp,
-                end = 8.dp,
+                start = 6.dp,
+                end = 6.dp,
                 top = 4.dp,
                 bottom = config.bottomPaddingDp.dp,
             ),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(config.verticalKeyGapDp.dp),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(42.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(colors.modifierKeySurface)
-                    .clickable(onClick = onBack)
-                    .semantics { contentDescription = "Back to keyboard" },
-                contentAlignment = Alignment.Center,
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = null,
-                    tint = colors.keyLabel,
-                    modifier = Modifier.size(20.dp),
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(colors.modifierKeySurface)
+                        .clickable {
+                            triggerTapHaptic()
+                            onBack()
+                        }
+                        .semantics { contentDescription = "Back to keyboard" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = null,
+                        tint = colors.keyLabel,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Text(
+                    text = "Tools",
+                    color = colors.keyLabel,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
                 )
             }
-            Text(
-                text = "Tools",
-                color = colors.keyLabel,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DrawerHeaderPill(
+                    icon = Icons.AutoMirrored.Rounded.Undo,
+                    label = "Undo",
+                    enabled = canUndo,
+                    colors = colors,
+                    onClick = {
+                        triggerTapHaptic()
+                        onUndo()
+                    },
+                )
+                DrawerHeaderPill(
+                    icon = Icons.AutoMirrored.Rounded.Redo,
+                    label = "Redo",
+                    enabled = canRedo,
+                    colors = colors,
+                    onClick = {
+                        triggerTapHaptic()
+                        onRedo()
+                    },
+                )
+            }
         }
 
         Column(
@@ -888,7 +1028,10 @@ fun HydraToolsDrawerPanel(
                     subtitle = "Cursor & select",
                     active = false,
                     colors = colors,
-                    onClick = onOpenTextEditing,
+                    onClick = {
+                        triggerTapHaptic()
+                        onOpenTextEditing()
+                    },
                     modifier = Modifier.weight(1f).fillMaxSize(),
                 )
                 ToolTile(
@@ -897,7 +1040,10 @@ fun HydraToolsDrawerPanel(
                     subtitle = "${config.keyRowHeightDp.roundToInt()} dp",
                     active = false,
                     colors = colors,
-                    onClick = onOpenResize,
+                    onClick = {
+                        triggerTapHaptic()
+                        onOpenResize()
+                    },
                     modifier = Modifier.weight(1f).fillMaxSize(),
                 )
                 ToolTile(
@@ -906,7 +1052,10 @@ fun HydraToolsDrawerPanel(
                     subtitle = config.themeMode.label,
                     active = false,
                     colors = colors,
-                    onClick = onCycleTheme,
+                    onClick = {
+                        triggerTapHaptic()
+                        onCycleTheme()
+                    },
                     modifier = Modifier.weight(1f).fillMaxSize(),
                 )
             }
@@ -922,7 +1071,10 @@ fun HydraToolsDrawerPanel(
                     subtitle = if (config.showNumberRow) "On" else "Off",
                     active = config.showNumberRow,
                     colors = colors,
-                    onClick = onToggleNumberRow,
+                    onClick = {
+                        triggerTapHaptic()
+                        onToggleNumberRow()
+                    },
                     modifier = Modifier.weight(1f).fillMaxSize(),
                 )
                 ToolTile(
@@ -931,7 +1083,10 @@ fun HydraToolsDrawerPanel(
                     subtitle = if (config.showKeyPopup) "On" else "Off",
                     active = config.showKeyPopup,
                     colors = colors,
-                    onClick = onToggleKeyPopup,
+                    onClick = {
+                        triggerTapHaptic()
+                        onToggleKeyPopup()
+                    },
                     modifier = Modifier.weight(1f).fillMaxSize(),
                 )
                 ToolTile(
@@ -940,10 +1095,52 @@ fun HydraToolsDrawerPanel(
                     subtitle = "All options",
                     active = false,
                     colors = colors,
-                    onClick = onOpenSettings,
+                    onClick = {
+                        triggerTapHaptic()
+                        onOpenSettings()
+                    },
                     modifier = Modifier.weight(1f).fillMaxSize(),
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun DrawerHeaderPill(
+    icon: ImageVector,
+    label: String,
+    enabled: Boolean,
+    colors: HydraKeyboardColors,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = CircleShape,
+        color = colors.letterKeySurface,
+        modifier = Modifier
+            .height(34.dp)
+            .alpha(if (enabled) 1f else 0.36f),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = colors.keyLabel,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = label,
+                color = colors.keyLabel,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+            )
         }
     }
 }
@@ -971,7 +1168,7 @@ private fun ToolTile(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(10.dp),
+                .padding(horizontal = 6.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -1003,7 +1200,7 @@ private fun ToolTile(
 
 /**
  * In-keyboard Visual Resize Overlay: drag top handle to resize key height,
- * drag bottom handle to adjust bottom gesture padding, or tap presets.
+ * or tap quick presets, with tactile haptics on every control.
  */
 @Composable
 fun HydraVisualResizePanel(
@@ -1013,20 +1210,28 @@ fun HydraVisualResizePanel(
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val view = LocalView.current
     val density = LocalDensity.current
+    val latestOnUpdateConfig by rememberUpdatedState(onUpdateConfig)
     val previewHeight = (config.keyRowHeightDp * 4f + config.verticalKeyGapDp * 3f).dp
+
+    fun triggerTapHaptic() {
+        if (config.hapticEnabled) {
+            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        }
+    }
 
     Column(
         modifier = modifier
             .fillMaxWidth()
             .background(colors.canvas)
             .padding(
-                start = 8.dp,
-                end = 8.dp,
-                top = 6.dp,
+                start = 6.dp,
+                end = 6.dp,
+                top = 4.dp,
                 bottom = config.bottomPaddingDp.dp,
             ),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(config.verticalKeyGapDp.dp),
     ) {
         // Draggable top height handle
         Box(
@@ -1038,7 +1243,7 @@ fun HydraVisualResizePanel(
                 .pointerInput(Unit) {
                     detectVerticalDragGestures { _, dragAmount ->
                         val deltaDp = -dragAmount / density.density * 0.25f
-                        onUpdateConfig { cur ->
+                        latestOnUpdateConfig { cur ->
                             cur.copy(
                                 keyRowHeightDp = (cur.keyRowHeightDp + deltaDp).coerceIn(
                                     KeyboardGeometryConfig.MIN_ROW_HEIGHT_DP,
@@ -1110,6 +1315,7 @@ fun HydraVisualResizePanel(
                         selected = config.keyRowHeightDp <= 44f,
                         colors = colors,
                         onClick = {
+                            triggerTapHaptic()
                             onUpdateConfig { it.copy(keyRowHeightDp = 43f, verticalKeyGapDp = 7.5f) }
                         },
                     )
@@ -1118,6 +1324,7 @@ fun HydraVisualResizePanel(
                         selected = config.keyRowHeightDp in 45f..50f,
                         colors = colors,
                         onClick = {
+                            triggerTapHaptic()
                             onUpdateConfig {
                                 it.copy(
                                     keyRowHeightDp = KeyboardGeometryConfig.DEFAULT_ROW_HEIGHT_DP,
@@ -1131,6 +1338,7 @@ fun HydraVisualResizePanel(
                         selected = config.keyRowHeightDp >= 51f,
                         colors = colors,
                         onClick = {
+                            triggerTapHaptic()
                             onUpdateConfig { it.copy(keyRowHeightDp = 54f, verticalKeyGapDp = 10.5f) }
                         },
                     )
@@ -1144,6 +1352,7 @@ fun HydraVisualResizePanel(
                 ) {
                     Surface(
                         onClick = {
+                            triggerTapHaptic()
                             onUpdateConfig {
                                 it.copy(
                                     keyRowHeightDp = KeyboardGeometryConfig.DEFAULT_ROW_HEIGHT_DP,
@@ -1177,7 +1386,10 @@ fun HydraVisualResizePanel(
                     }
 
                     Surface(
-                        onClick = onDone,
+                        onClick = {
+                            triggerTapHaptic()
+                            onDone()
+                        },
                         modifier = Modifier.weight(1f).height(40.dp),
                         shape = CircleShape,
                         color = colors.accentPillSurface,
@@ -1240,7 +1452,9 @@ fun ShiftModePopupBar(
     colors: HydraKeyboardColors,
     onSelectMode: (String) -> Unit,
     modifier: Modifier = Modifier,
+    hapticEnabled: Boolean = true,
 ) {
+    val view = LocalView.current
     val outerRadius = 16.dp
     val innerPadding = 5.dp
     val innerRadius = 11.dp
@@ -1271,7 +1485,12 @@ fun ShiftModePopupBar(
                         .height((rowHeightDp - 10f).dp)
                         .clip(RoundedCornerShape(innerRadius))
                         .background(bg)
-                        .clickable { onSelectMode(mode.id) }
+                        .clickable {
+                            if (hapticEnabled) {
+                                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                            }
+                            onSelectMode(mode.id)
+                        }
                         .padding(horizontal = 12.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -1325,7 +1544,7 @@ private fun HydraKeyRow(
                 colors = colors,
                 shiftState = shiftState,
                 showUppercase = showUppercase,
-                isPressed = (pressedKeyIds[key.id] ?: 0) > 0,
+                pressedKeyIds = pressedKeyIds,
                 modifier = Modifier
                     .weight(key.weight)
                     .fillMaxSize(),
@@ -1345,7 +1564,7 @@ private fun HydraKeyVisual(
     colors: HydraKeyboardColors,
     shiftState: ShiftState,
     showUppercase: Boolean,
-    isPressed: Boolean,
+    pressedKeyIds: Map<String, Int>,
     modifier: Modifier = Modifier,
 ) {
     val isModifierStyle = key.keyType != KeyType.LETTER &&
@@ -1355,13 +1574,16 @@ private fun HydraKeyVisual(
     val isTitleShiftActive = key.keyType == KeyType.SHIFT && shiftState.isTitleMode
     val isCapsOrSingleShift = key.keyType == KeyType.SHIFT && (shiftState.isCapsLock || shiftState.isSingleCap)
 
-    val containerColor = when {
+    val idleColor = when {
         isTitleShiftActive -> colors.accentPillSurface
-        isPressed && isModifierStyle -> colors.modifierKeyPressed
-        isPressed -> colors.letterKeyPressed
         !config.showKeyBorders && key.keyType == KeyType.LETTER -> Color.Transparent
         isModifierStyle -> colors.modifierKeySurface
         else -> colors.letterKeySurface
+    }
+    val pressedColor = when {
+        isTitleShiftActive -> colors.accentPillSurface
+        isModifierStyle -> colors.modifierKeyPressed
+        else -> colors.letterKeyPressed
     }
 
     val contentColor = if (isTitleShiftActive) colors.accentPillContent else colors.keyLabel
@@ -1379,7 +1601,10 @@ private fun HydraKeyVisual(
     Box(
         modifier = modifier
             .clip(shape)
-            .background(containerColor)
+            .drawBehind {
+                val isPressed = (pressedKeyIds[key.id] ?: 0) > 0
+                drawRect(if (isPressed) pressedColor else idleColor)
+            }
             .then(
                 if (config.showKeyBorders && isCapsOrSingleShift && !isTitleShiftActive) {
                     Modifier.border(1.5.dp, colors.accentPillSurface, shape)
@@ -1480,23 +1705,32 @@ private fun HydraKeyVisual(
                 )
             }
             KeyType.SPACE -> {
-                Text(
-                    text = displayLabel,
-                    color = colors.keyHint,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                )
+                if (key.primaryLabel == "␣") {
+                    Icon(
+                        imageVector = Icons.Rounded.SpaceBar,
+                        contentDescription = "Space",
+                        tint = colors.keyLabel,
+                        modifier = Modifier.size(21.dp),
+                    )
+                } else {
+                    Text(
+                        text = displayLabel,
+                        color = colors.keyHint,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                    )
+                }
             }
             else -> {
+                val isToggle = key.keyType == KeyType.SYMBOLS_TOGGLE || key.keyType == KeyType.NUMPAD_TOGGLE
                 Text(
                     text = displayLabel,
                     color = contentColor,
-                    fontSize = if (key.keyType == KeyType.SYMBOLS_TOGGLE || key.keyType == KeyType.NUMPAD_TOGGLE) {
-                        14.sp
-                    } else {
-                        21.sp
-                    },
+                    fontSize = if (isToggle) 13.5.sp else 21.sp,
                     fontWeight = FontWeight.Normal,
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
         }

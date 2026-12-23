@@ -1,5 +1,6 @@
 package com.hydraboard.ime.dictionary
 
+import java.util.Collections
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -11,58 +12,33 @@ data class AutoCorrectCandidate(
     val frequency: Int,
 )
 
-data class AutoCorrectUndoState(
-    val rawWord: String,
-    val correctedWord: String,
-    val trailingSeparator: String,
-)
-
 /**
- * Spatial QWERTY tap-proximity autocorrect engine with weighted Damerau-Levenshtein distance,
- * Backspace-to-Undo tracking, and session-scoped undone-word suppression so an undone word
- * never re-autocorrects in a loop.
+ * Spatial QWERTY tap-proximity autocorrect engine with weighted Damerau-Levenshtein distance
+ * and thread-safe session-scoped word suppression so manually edited or backspaced tokens
+ * never re-autocorrect in a loop.
  */
 class SpatialAutocorrectEngine(
     private val dictionary: DictionaryEngine,
 ) {
-    private var lastAutoCorrectUndo: AutoCorrectUndoState? = null
-    private val sessionSuppressedWords = HashSet<String>()
+    private val sessionSuppressedWords: MutableSet<String> =
+        Collections.synchronizedSet(HashSet())
 
-    fun pendingUndo(): AutoCorrectUndoState? = lastAutoCorrectUndo
-
-    fun clearUndo() {
-        lastAutoCorrectUndo = null
+    /**
+     * Suppresses [rawWord] for the remainder of the current input session so pressing Space
+     * after manually backspacing or editing it will not re-autocorrect it.
+     */
+    fun suppressWord(rawWord: String) {
+        val clean = rawWord.trim().lowercase(Locale.ROOT)
+        if (clean.isNotEmpty()) {
+            sessionSuppressedWords.add(clean)
+        }
     }
 
     /**
-     * Clears both pending undo state and session-suppressed words (called on field exit / destroy).
+     * Clears session-suppressed words (called on field exit / destroy / sensitive field entry).
      */
     fun clearSession() {
-        lastAutoCorrectUndo = null
         sessionSuppressedWords.clear()
-    }
-
-    fun recordAutoCorrect(rawWord: String, correctedWord: String, trailingSeparator: String) {
-        if (rawWord == correctedWord) {
-            lastAutoCorrectUndo = null
-            return
-        }
-        lastAutoCorrectUndo = AutoCorrectUndoState(
-            rawWord = rawWord,
-            correctedWord = correctedWord,
-            trailingSeparator = trailingSeparator,
-        )
-    }
-
-    /**
-     * Consumes the pending autocorrect undo and suppresses [AutoCorrectUndoState.rawWord]
-     * for the rest of this input session so pressing Space again won't re-correct it.
-     */
-    fun consumeUndo(): AutoCorrectUndoState? {
-        val current = lastAutoCorrectUndo ?: return null
-        lastAutoCorrectUndo = null
-        sessionSuppressedWords.add(current.rawWord.trim().lowercase(Locale.ROOT))
-        return current
     }
 
     fun isSuppressedInSession(rawWord: String): Boolean =
@@ -71,8 +47,9 @@ class SpatialAutocorrectEngine(
     /**
      * Resolves the best replacement for [rawWord] on space/punctuation commit:
      * 1. User custom shortcut expansions always resolve (even if autocorrect is disabled or 1-char).
-     * 2. Session-suppressed words (recently undone via Backspace) are never re-autocorrected.
-     * 3. Spatial autocorrect resolves when [autocorrectEnabled] is true and [rawWord] is not exact.
+     * 2. Session-suppressed words (manually edited/backspaced) are never re-autocorrected.
+     * 3. Tokens longer than [MAX_AUTOCORRECT_WORD_LENGTH] are skipped to prevent wasted edit-distance work.
+     * 4. Spatial autocorrect resolves when [autocorrectEnabled] is true and [rawWord] is not exact.
      */
     fun bestCorrection(rawWord: String, autocorrectEnabled: Boolean): String? {
         val trimmed = rawWord.trim()
@@ -81,7 +58,9 @@ class SpatialAutocorrectEngine(
         // Exact shortcut expansion always takes top priority
         dictionary.lookupShortcut(trimmed)?.let { return it }
 
-        if (!autocorrectEnabled || trimmed.length < 2) return null
+        if (!autocorrectEnabled || trimmed.length < 2 || trimmed.length > MAX_AUTOCORRECT_WORD_LENGTH) {
+            return null
+        }
         if (!trimmed.all { it.isLetter() || it == '\'' }) return null
         if (sessionSuppressedWords.contains(trimmed.lowercase(Locale.ROOT))) return null
         if (dictionary.containsExact(trimmed)) return null
@@ -95,7 +74,9 @@ class SpatialAutocorrectEngine(
 
     fun rankedCorrections(rawWord: String, limit: Int = 3): List<AutoCorrectCandidate> {
         val lower = rawWord.trim().lowercase(Locale.ROOT)
-        if (lower.length < 2 || limit <= 0) return emptyList()
+        if (lower.length < 2 || lower.length > MAX_AUTOCORRECT_WORD_LENGTH || limit <= 0) {
+            return emptyList()
+        }
         if (!lower.all { it.isLetter() || it == '\'' }) return emptyList()
 
         val maxAllowed = if (lower.length <= 3) 1.25 else 2.0
@@ -122,6 +103,7 @@ class SpatialAutocorrectEngine(
     }
 
     companion object {
+        const val MAX_AUTOCORRECT_WORD_LENGTH = 18
         private const val MIN_AUTOCORRECT_FREQUENCY = 1000
 
         private val KEY_COORDS: Map<Char, Pair<Double, Double>> = mapOf(
