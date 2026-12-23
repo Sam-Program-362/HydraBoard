@@ -18,18 +18,28 @@ data class AutoCorrectUndoState(
 )
 
 /**
- * Spatial QWERTY tap-proximity autocorrect engine with weighted Damerau-Levenshtein distance
- * and Backspace-to-Undo tracking. Pure Kotlin, zero network or UI dependencies.
+ * Spatial QWERTY tap-proximity autocorrect engine with weighted Damerau-Levenshtein distance,
+ * Backspace-to-Undo tracking, and session-scoped undone-word suppression so an undone word
+ * never re-autocorrects in a loop.
  */
 class SpatialAutocorrectEngine(
     private val dictionary: DictionaryEngine,
 ) {
     private var lastAutoCorrectUndo: AutoCorrectUndoState? = null
+    private val sessionSuppressedWords = HashSet<String>()
 
     fun pendingUndo(): AutoCorrectUndoState? = lastAutoCorrectUndo
 
     fun clearUndo() {
         lastAutoCorrectUndo = null
+    }
+
+    /**
+     * Clears both pending undo state and session-suppressed words (called on field exit / destroy).
+     */
+    fun clearSession() {
+        lastAutoCorrectUndo = null
+        sessionSuppressedWords.clear()
     }
 
     fun recordAutoCorrect(rawWord: String, correctedWord: String, trailingSeparator: String) {
@@ -44,16 +54,25 @@ class SpatialAutocorrectEngine(
         )
     }
 
+    /**
+     * Consumes the pending autocorrect undo and suppresses [AutoCorrectUndoState.rawWord]
+     * for the rest of this input session so pressing Space again won't re-correct it.
+     */
     fun consumeUndo(): AutoCorrectUndoState? {
-        val current = lastAutoCorrectUndo
+        val current = lastAutoCorrectUndo ?: return null
         lastAutoCorrectUndo = null
+        sessionSuppressedWords.add(current.rawWord.trim().lowercase(Locale.ROOT))
         return current
     }
+
+    fun isSuppressedInSession(rawWord: String): Boolean =
+        sessionSuppressedWords.contains(rawWord.trim().lowercase(Locale.ROOT))
 
     /**
      * Resolves the best replacement for [rawWord] on space/punctuation commit:
      * 1. User custom shortcut expansions always resolve (even if autocorrect is disabled or 1-char).
-     * 2. Spatial autocorrect resolves when [autocorrectEnabled] is true and [rawWord] is not exact.
+     * 2. Session-suppressed words (recently undone via Backspace) are never re-autocorrected.
+     * 3. Spatial autocorrect resolves when [autocorrectEnabled] is true and [rawWord] is not exact.
      */
     fun bestCorrection(rawWord: String, autocorrectEnabled: Boolean): String? {
         val trimmed = rawWord.trim()
@@ -64,11 +83,13 @@ class SpatialAutocorrectEngine(
 
         if (!autocorrectEnabled || trimmed.length < 2) return null
         if (!trimmed.all { it.isLetter() || it == '\'' }) return null
+        if (sessionSuppressedWords.contains(trimmed.lowercase(Locale.ROOT))) return null
         if (dictionary.containsExact(trimmed)) return null
 
         val top = rankedCorrections(trimmed, limit = 1).firstOrNull() ?: return null
-        val maxThreshold = if (trimmed.length <= 3) 1.05 else 1.85
+        val maxThreshold = if (trimmed.length <= 3) 0.92 else 1.55
         if (top.distance > maxThreshold) return null
+        if (top.frequency < MIN_AUTOCORRECT_FREQUENCY) return null
         return applyCasingPattern(rawWord = trimmed, target = top.word)
     }
 
@@ -77,14 +98,14 @@ class SpatialAutocorrectEngine(
         if (lower.length < 2 || limit <= 0) return emptyList()
         if (!lower.all { it.isLetter() || it == '\'' }) return emptyList()
 
-        val maxAllowed = if (lower.length <= 3) 1.25 else 2.1
+        val maxAllowed = if (lower.length <= 3) 1.25 else 2.0
         val candidates = dictionary.candidateWordsForCorrection(lower.length)
         val scored = ArrayList<AutoCorrectCandidate>(16)
 
         for ((word, freq) in candidates) {
             val targetLower = word.lowercase(Locale.ROOT)
             if (targetLower == lower) continue
-            if (abs(targetLower.length - lower.length) > 2) continue
+            if (abs(targetLower.length - lower.length) > 1) continue
 
             val dist = weightedDamerauDistance(lower, targetLower)
             if (dist <= maxAllowed) {
@@ -94,13 +115,15 @@ class SpatialAutocorrectEngine(
 
         return scored
             .sortedWith(
-                compareBy<AutoCorrectCandidate> { it.distance - (it.frequency / 40_000.0) }
+                compareBy<AutoCorrectCandidate> { it.distance - (it.frequency / 45_000.0) }
                     .thenByDescending { it.frequency }
             )
             .take(limit)
     }
 
     companion object {
+        private const val MIN_AUTOCORRECT_FREQUENCY = 1000
+
         private val KEY_COORDS: Map<Char, Pair<Double, Double>> = mapOf(
             'q' to (0.0 to 0.0), 'w' to (1.0 to 0.0), 'e' to (2.0 to 0.0), 'r' to (3.0 to 0.0),
             't' to (4.0 to 0.0), 'y' to (5.0 to 0.0), 'u' to (6.0 to 0.0), 'i' to (7.0 to 0.0),

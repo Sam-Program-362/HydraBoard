@@ -7,7 +7,7 @@ import java.util.Locale
 
 /**
  * Dynamic, extension-ready casing mode contract.
- * The 1.3s Shift Mode Menu scales its single-row width to the exact number of
+ * The 1.0s Shift Mode Menu scales its single-row width to the exact number of
  * registered modes in [ShiftModeRegistry] without requiring menu layout changes.
  * Extensions may supply custom [transformChar] and [displayUppercase] hooks.
  */
@@ -80,7 +80,7 @@ data class ShiftState(
  * Pure state machine for HydraBoard's Shift key:
  * - Single tap: Normal <-> Single Cap; exits CAPS LOCK, Title Mode, or custom modes back to Normal.
  * - Double tap (within [doubleTapWindowMs]): enters CAPS LOCK (NEVER Title Mode).
- * - 1.3s hold ([HOLD_MENU_DURATION_MS]): opens the single-row dynamic Shift Mode Menu.
+ * - 1.0s hold ([HOLD_MENU_DURATION_MS]): opens the single-row dynamic Shift Mode Menu.
  */
 class ShiftModeController(
     private val registry: ShiftModeRegistry = ShiftModeRegistry.withBuiltInDefaults(),
@@ -189,7 +189,7 @@ class ShiftModeController(
     }
 
     companion object {
-        const val HOLD_MENU_DURATION_MS: Long = 1300L
+        const val HOLD_MENU_DURATION_MS: Long = 1000L
 
         private val WORD_BOUNDARY_PREFIXES = setOf('(', '[', '{', '"', '\'', '-', '/', '\n', '\t')
 

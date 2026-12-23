@@ -12,13 +12,8 @@ data class RankedWord(
 )
 
 /**
- * Pure-Kotlin, extension-ready offline dictionary engine.
- * Combines:
- * 1. Base frequency dictionary (loaded from bundled assets or extension `.hbx` packs)
- * 2. Bigram next-word table
- * 3. Contextual emoji keyword map
- * 4. User Custom Dictionary (words + shortcuts — highest precedence)
- * 5. On-device Learned Words (strictly suppressed in password/sensitive fields)
+ * Pure-Kotlin, extension-ready offline dictionary engine optimized for 35K+ words
+ * with sub-millisecond prefix & length-bucketed lookup.
  */
 class DictionaryEngine {
     private val baseWords = ConcurrentHashMap<String, Int>()
@@ -27,6 +22,16 @@ class DictionaryEngine {
     private val customWords = ConcurrentHashMap<String, String>() // lower -> original casing
     private val customShortcuts = ConcurrentHashMap<String, String>() // lower shortcut -> expansion
     private val learnedWords = ConcurrentHashMap<String, Int>()
+
+    // Pre-sorted lookup indexes rebuilt after bulk dictionary load/register
+    @Volatile
+    private var lengthBuckets: Map<Int, List<Pair<String, Int>>> = emptyMap()
+
+    @Volatile
+    private var prefix2Buckets: Map<String, List<Pair<String, Int>>> = emptyMap()
+
+    @Volatile
+    private var prefix1Buckets: Map<Char, List<Pair<String, Int>>> = emptyMap()
 
     @Volatile
     private var loadedFromAssets: Boolean = false
@@ -71,6 +76,7 @@ class DictionaryEngine {
                     }
                 }
             }
+            rebuildIndexes()
             loadedFromAssets = baseWords.isNotEmpty()
         }
     }
@@ -87,6 +93,35 @@ class DictionaryEngine {
                     baseWords[key] = score
                 }
             }
+        }
+        rebuildIndexes()
+    }
+
+    private fun rebuildIndexes() {
+        val byLen = HashMap<Int, ArrayList<Pair<String, Int>>>()
+        val byP1 = HashMap<Char, ArrayList<Pair<String, Int>>>()
+        val byP2 = HashMap<String, ArrayList<Pair<String, Int>>>()
+
+        baseWords.forEach { (word, score) ->
+            val pair = word to score
+            byLen.getOrPut(word.length) { ArrayList() }.add(pair)
+            if (word.isNotEmpty()) {
+                byP1.getOrPut(word[0]) { ArrayList() }.add(pair)
+            }
+            if (word.length >= 2) {
+                byP2.getOrPut(word.substring(0, 2)) { ArrayList() }.add(pair)
+            }
+        }
+
+        val scoreDesc = compareByDescending<Pair<String, Int>> { it.second }.thenBy { it.first }
+        lengthBuckets = byLen.mapValues { (_, list) ->
+            list.sortedWith(scoreDesc)
+        }
+        prefix1Buckets = byP1.mapValues { (_, list) ->
+            list.sortedWith(scoreDesc).take(MAX_PREFIX_BUCKET)
+        }
+        prefix2Buckets = byP2.mapValues { (_, list) ->
+            list.sortedWith(scoreDesc)
         }
     }
 
@@ -140,6 +175,8 @@ class DictionaryEngine {
 
     fun learnedWordCount(): Int = learnedWords.size
 
+    fun baseWordCount(): Int = baseWords.size
+
     fun containsExact(word: String): Boolean {
         val lower = word.lowercase(Locale.ROOT)
         return customWords.containsKey(lower) ||
@@ -171,7 +208,7 @@ class DictionaryEngine {
     fun prefixMatches(prefix: String, limit: Int): List<RankedWord> {
         if (prefix.isEmpty() || limit <= 0) return emptyList()
         val lower = prefix.lowercase(Locale.ROOT)
-        val candidates = ArrayList<RankedWord>()
+        val candidates = ArrayList<RankedWord>(limit * 3)
 
         customWords.forEach { (k, orig) ->
             if (k.startsWith(lower)) {
@@ -184,10 +221,21 @@ class DictionaryEngine {
                 candidates.add(RankedWord(k, 12_000 + count * 20))
             }
         }
-        baseWords.forEach { (k, score) ->
+
+        // Indexed O(bucket) scan instead of scanning all 35K words
+        val bucket = if (lower.length >= 2) {
+            prefix2Buckets[lower.substring(0, 2)].orEmpty()
+        } else {
+            prefix1Buckets[lower[0]].orEmpty()
+        }
+
+        var addedFromBase = 0
+        for ((k, score) in bucket) {
             if (k.startsWith(lower) && !customWords.containsKey(k)) {
                 val exactBoost = if (k == lower) 5_000 else 0
                 candidates.add(RankedWord(k, score + exactBoost))
+                addedFromBase++
+                if (addedFromBase >= limit * 4) break
             }
         }
 
@@ -198,20 +246,26 @@ class DictionaryEngine {
     }
 
     fun candidateWordsForCorrection(length: Int): List<Pair<String, Int>> {
-        val minLen = (length - 2).coerceAtLeast(1)
-        val maxLen = length + 2
-        val result = ArrayList<Pair<String, Int>>(256)
+        val minLen = (length - 1).coerceAtLeast(1)
+        val maxLen = length + 1
+        val result = ArrayList<Pair<String, Int>>(512)
         customWords.forEach { (k, orig) ->
-            if (k.length in minLen..maxLen) result.add(orig to 25_000)
+            if (k.length in (length - 2)..(length + 2)) result.add(orig to 25_000)
         }
         learnedWords.forEach { (k, count) ->
-            if (count >= 2 && k.length in minLen..maxLen && !customWords.containsKey(k)) {
+            if (count >= 2 && k.length in (length - 2)..(length + 2) && !customWords.containsKey(k)) {
                 result.add(k to (11_000 + count * 20))
             }
         }
-        baseWords.forEach { (k, score) ->
-            if (k.length in minLen..maxLen && !customWords.containsKey(k)) {
-                result.add(k to score)
+        for (len in minLen..maxLen) {
+            val bucket = lengthBuckets[len].orEmpty()
+            val cap = if (len == length) MAX_SAME_LEN_CANDIDATES else MAX_ADJ_LEN_CANDIDATES
+            val limit = minOf(bucket.size, cap)
+            for (i in 0 until limit) {
+                val pair = bucket[i]
+                if (!customWords.containsKey(pair.first)) {
+                    result.add(pair)
+                }
             }
         }
         return result
@@ -219,12 +273,16 @@ class DictionaryEngine {
 
     companion object {
         const val MAX_LEARNED_WORDS = 2000
+        private const val MAX_PREFIX_BUCKET = 80
+        private const val MAX_SAME_LEN_CANDIDATES = 1200
+        private const val MAX_ADJ_LEN_CANDIDATES = 600
 
         fun withMinimalJvmDefaults(): DictionaryEngine = DictionaryEngine().apply {
             registerWords(
                 mapOf(
                     "the" to 10000, "to" to 9900, "and" to 9800, "you" to 9700, "that" to 9600,
                     "for" to 9500, "hello" to 9200, "world" to 9100, "type" to 9000, "typing" to 8900,
+                    "name" to 8900, "sam" to 7600, "make" to 7060, "same" to 6178,
                     "receive" to 8800, "believe" to 8700, "happy" to 8600, "love" to 8500,
                     "thanks" to 8400, "morning" to 8300, "coffee" to 8200, "keyboard" to 8100,
                     "good" to 8000, "great" to 7900, "awesome" to 7800, "fire" to 7700,

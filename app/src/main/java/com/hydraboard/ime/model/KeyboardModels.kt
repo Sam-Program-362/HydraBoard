@@ -23,6 +23,8 @@ enum class KeyboardPageId {
 enum class KeyboardSurfaceMode {
     KEYBOARD,
     TEXT_EDITING,
+    TOOLS_DRAWER,
+    RESIZE_OVERLAY,
 }
 
 enum class HydraThemeMode(val label: String) {
@@ -37,6 +39,7 @@ data class SuggestionItem(
     val isPrimary: Boolean = false,
     val isEmoji: Boolean = false,
     val isShortcutExpansion: Boolean = false,
+    val isLiteral: Boolean = false,
 )
 
 data class KeySpec(
@@ -45,10 +48,21 @@ data class KeySpec(
     val outputText: String = primaryLabel,
     val secondaryHint: String? = null,
     val secondaryOutput: String? = secondaryHint,
+    val popupAlternates: List<String> = emptyList(),
     val keyType: KeyType = KeyType.LETTER,
     val weight: Float = 1f,
     val isPill: Boolean = false,
-)
+) {
+    /**
+     * Ordered list of hold-and-slide alternate characters for this key.
+     * Falls back to [secondaryOutput] when [popupAlternates] is empty.
+     */
+    fun effectiveAlternates(): List<String> = when {
+        popupAlternates.isNotEmpty() -> popupAlternates
+        !secondaryOutput.isNullOrEmpty() -> listOf(secondaryOutput)
+        else -> emptyList()
+    }
+}
 
 data class KeyboardRow(
     val keys: List<KeySpec>,
@@ -83,6 +97,7 @@ data class KeyboardGeometryConfig(
     val showNumberRow: Boolean = false,
     val showKeyBorders: Boolean = true,
     val showLongPressHints: Boolean = true,
+    val showKeyPopup: Boolean = true,
     val hapticEnabled: Boolean = true,
     val themeMode: HydraThemeMode = HydraThemeMode.SOFT_DARK,
     val autocorrectEnabled: Boolean = true,
@@ -108,10 +123,10 @@ data class KeyboardGeometryConfig(
     )
 
     companion object {
-        const val DEFAULT_ROW_HEIGHT_DP = 46f
-        const val DEFAULT_H_GAP_DP = 4.5f
-        const val DEFAULT_V_GAP_DP = 8f
-        const val DEFAULT_BOTTOM_PADDING_DP = 10f
+        const val DEFAULT_ROW_HEIGHT_DP = 48f
+        const val DEFAULT_H_GAP_DP = 5.0f
+        const val DEFAULT_V_GAP_DP = 9.5f
+        const val DEFAULT_BOTTOM_PADDING_DP = 14f
         const val DEFAULT_CORNER_RADIUS_DP = 8f
         const val DEFAULT_LONG_PRESS_MS = 320L
         const val DEFAULT_SUGGESTION_SLOTS = 3

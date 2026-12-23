@@ -157,6 +157,7 @@ class HydraBoardVisualSnapshotTest {
                     config = KeyboardGeometryConfig(themeMode = HydraThemeMode.SOFT_DARK),
                     surfaceMode = KeyboardSurfaceMode.TEXT_EDITING,
                     isSelectionMode = true,
+                    hasSelection = true,
                     canUndo = true,
                     canRedo = false,
                     callbacks = dummyCallbacks,
@@ -181,6 +182,7 @@ class HydraBoardVisualSnapshotTest {
                     config = KeyboardGeometryConfig(themeMode = HydraThemeMode.SOFT_LIGHT),
                     surfaceMode = KeyboardSurfaceMode.TEXT_EDITING,
                     isSelectionMode = false,
+                    hasSelection = false,
                     canUndo = true,
                     canRedo = true,
                     callbacks = dummyCallbacks,
@@ -189,6 +191,46 @@ class HydraBoardVisualSnapshotTest {
             }
         }
         composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/text_editing_panel_soft_light.png")
+    }
+
+    @Test
+    fun toolsDrawerSoftDark() {
+        val registry = LayoutRegistry.withBuiltInDefaults()
+        val modes = ShiftModeRegistry.withBuiltInDefaults().allModes()
+        composeRule.setContent {
+            HydraBoardTheme(themeMode = HydraThemeMode.SOFT_DARK) {
+                HydraKeyboardSurface(
+                    layoutRegistry = registry,
+                    activePage = KeyboardPageId.QWERTY,
+                    shiftState = ShiftState(),
+                    availableShiftModes = modes,
+                    config = KeyboardGeometryConfig(themeMode = HydraThemeMode.SOFT_DARK),
+                    surfaceMode = KeyboardSurfaceMode.TOOLS_DRAWER,
+                    callbacks = dummyCallbacks,
+                )
+            }
+        }
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/tools_drawer_soft_dark.png")
+    }
+
+    @Test
+    fun visualResizeOverlayDark() {
+        val registry = LayoutRegistry.withBuiltInDefaults()
+        val modes = ShiftModeRegistry.withBuiltInDefaults().allModes()
+        composeRule.setContent {
+            HydraBoardTheme(themeMode = HydraThemeMode.SOFT_DARK) {
+                HydraKeyboardSurface(
+                    layoutRegistry = registry,
+                    activePage = KeyboardPageId.QWERTY,
+                    shiftState = ShiftState(),
+                    availableShiftModes = modes,
+                    config = KeyboardGeometryConfig(themeMode = HydraThemeMode.SOFT_DARK),
+                    surfaceMode = KeyboardSurfaceMode.RESIZE_OVERLAY,
+                    callbacks = dummyCallbacks,
+                )
+            }
+        }
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/visual_resize_overlay_dark.png")
     }
 
     @Test

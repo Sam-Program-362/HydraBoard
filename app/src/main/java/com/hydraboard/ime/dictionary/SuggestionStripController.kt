@@ -71,7 +71,12 @@ class SuggestionStripController(
         val items = ArrayList<SuggestionItem>(limit)
         val seen = HashSet<String>()
 
-        fun tryAdd(text: String, isPrimary: Boolean = false, isShortcut: Boolean = false) {
+        fun tryAdd(
+            text: String,
+            isPrimary: Boolean = false,
+            isShortcut: Boolean = false,
+            isLiteral: Boolean = false,
+        ) {
             if (items.size >= limit) return
             val key = text.lowercase(Locale.ROOT)
             if (seen.add(key)) {
@@ -80,20 +85,29 @@ class SuggestionStripController(
                         text = text,
                         isPrimary = isPrimary,
                         isShortcutExpansion = isShortcut,
+                        isLiteral = isLiteral,
                     )
                 )
             }
         }
 
-        // 1. Custom shortcut expansion takes top slot
-        dictionary.lookupShortcut(composingWord)?.let { expansion ->
-            tryAdd(expansion, isPrimary = true, isShortcut = true)
+        // 1. Custom shortcut expansion always takes Slot 1
+        val shortcutExpansion = dictionary.lookupShortcut(composingWord)
+        if (shortcutExpansion != null) {
+            tryAdd(shortcutExpansion, isPrimary = true, isShortcut = true)
         }
 
-        // 2. Primary autocorrect suggestion when word is not yet exact
         val bestFix = autocorrect.bestCorrection(composingWord, autocorrectEnabled)
-        if (bestFix != null && !bestFix.equals(composingWord, ignoreCase = true)) {
-            tryAdd(bestFix, isPrimary = true)
+        val hasDifferentFix = bestFix != null && !bestFix.equals(composingWord, ignoreCase = true)
+
+        // 2. When composing an unrecognized word with >= 2 slots, keep the literal typed word
+        //    tappable in Slot 1 (leftmost) and place the primary autocorrect in Slot 2 (center)
+        //    so users can always keep exact names/slang without fighting autocorrect.
+        if (shortcutExpansion == null && hasDifferentFix && limit >= 2) {
+            tryAdd(composingWord, isPrimary = false, isLiteral = true)
+            tryAdd(bestFix!!, isPrimary = true)
+        } else if (hasDifferentFix) {
+            tryAdd(bestFix!!, isPrimary = true)
         }
 
         // 3. Prefix completions from custom + learned + offline dictionary
@@ -113,9 +127,9 @@ class SuggestionStripController(
             }
         }
 
-        // 5. Keep the user's raw token selectable if nothing else filled the first slot
-        if (items.isEmpty()) {
-            tryAdd(composingWord, isPrimary = false)
+        // 5. Ensure the literal typed word is always selectable if slots remain
+        if (items.size < limit) {
+            tryAdd(composingWord, isPrimary = false, isLiteral = true)
         }
 
         return items

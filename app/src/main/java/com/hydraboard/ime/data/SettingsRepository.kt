@@ -30,6 +30,7 @@ class SettingsRepository(private val context: Context) {
         val SHOW_NUMBER_ROW = booleanPreferencesKey("show_number_row")
         val SHOW_KEY_BORDERS = booleanPreferencesKey("show_key_borders")
         val SHOW_LONG_PRESS_HINTS = booleanPreferencesKey("show_long_press_hints")
+        val SHOW_KEY_POPUP = booleanPreferencesKey("show_key_popup")
         val HAPTIC_ENABLED = booleanPreferencesKey("haptic_enabled")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val AUTOCORRECT_ENABLED = booleanPreferencesKey("autocorrect_enabled")
@@ -56,6 +57,7 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.SHOW_NUMBER_ROW] = updated.showNumberRow
             prefs[Keys.SHOW_KEY_BORDERS] = updated.showKeyBorders
             prefs[Keys.SHOW_LONG_PRESS_HINTS] = updated.showLongPressHints
+            prefs[Keys.SHOW_KEY_POPUP] = updated.showKeyPopup
             prefs[Keys.HAPTIC_ENABLED] = updated.hapticEnabled
             prefs[Keys.THEME_MODE] = updated.themeMode.name
             prefs[Keys.AUTOCORRECT_ENABLED] = updated.autocorrectEnabled
@@ -80,6 +82,7 @@ class SettingsRepository(private val context: Context) {
             showNumberRow = prefs[Keys.SHOW_NUMBER_ROW] ?: false,
             showKeyBorders = prefs[Keys.SHOW_KEY_BORDERS] ?: true,
             showLongPressHints = prefs[Keys.SHOW_LONG_PRESS_HINTS] ?: true,
+            showKeyPopup = prefs[Keys.SHOW_KEY_POPUP] ?: true,
             hapticEnabled = prefs[Keys.HAPTIC_ENABLED] ?: true,
             themeMode = theme,
             autocorrectEnabled = prefs[Keys.AUTOCORRECT_ENABLED] ?: true,

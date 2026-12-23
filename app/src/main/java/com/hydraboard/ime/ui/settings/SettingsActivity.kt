@@ -156,7 +156,7 @@ fun HydraSettingsScreen(
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text = "On-device power-user keyboard. Hold Shift for 1.3s to switch to Title Mode.",
+                    text = "On-device power-user keyboard. Hold Shift for 1.0s to switch to Title Mode.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -207,7 +207,7 @@ fun HydraSettingsScreen(
                 value = sandboxText,
                 onValueChange = { sandboxText = it },
                 label = { Text("Test typing here") },
-                placeholder = { Text("Tap to test — hold Shift 1.3s for Title Mode") },
+                placeholder = { Text("Tap to test — hold Shift 1.0s for Title Mode") },
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp),
                 minLines = 2,
@@ -274,7 +274,7 @@ fun HydraSettingsScreen(
                     onValueChange = { v -> onUpdateConfig { it.copy(verticalKeyGapDp = v) } },
                 )
                 GeometrySlider(
-                    label = "Bottom gesture padding",
+                    label = "Bottom lift (above navigation bar)",
                     valueLabel = "${config.bottomPaddingDp.roundToInt()} dp",
                     value = config.bottomPaddingDp,
                     range = KeyboardGeometryConfig.MIN_BOTTOM_PADDING_DP..KeyboardGeometryConfig.MAX_BOTTOM_PADDING_DP,
@@ -439,6 +439,12 @@ fun HydraSettingsScreen(
                     subtitle = "Show 1–0 row above QWERTY",
                     checked = config.showNumberRow,
                     onCheckedChange = { c -> onUpdateConfig { it.copy(showNumberRow = c) } },
+                )
+                SettingsToggleRow(
+                    title = "Key-press popup",
+                    subtitle = "Pop up magnified key preview when typing",
+                    checked = config.showKeyPopup,
+                    onCheckedChange = { c -> onUpdateConfig { it.copy(showKeyPopup = c) } },
                 )
                 SettingsToggleRow(
                     title = "Key borders",

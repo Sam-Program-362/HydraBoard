@@ -107,4 +107,23 @@ class SuggestionStripControllerTest {
         assertTrue(items.first().isShortcutExpansion)
         assertFalse(items.first().isEmoji)
     }
+
+    @Test
+    fun unknownComposingWordKeepsLiteralInSlotOneAndPrimaryFixInSlotTwo() {
+        val dict = DictionaryEngine.withMinimalJvmDefaults()
+        val controller = SuggestionStripController(dict, SpatialAutocorrectEngine(dict))
+
+        val items = controller.buildSuggestions(
+            composingWord = "teh",
+            previousWord = "",
+            slotCount = 3,
+            emojiSuggestionEnabled = true,
+            autocorrectEnabled = true,
+        )
+
+        assertEquals("teh", items[0].text)
+        assertTrue(items[0].isLiteral)
+        assertEquals("the", items[1].text)
+        assertTrue(items[1].isPrimary)
+    }
 }
