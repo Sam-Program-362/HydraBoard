@@ -2,6 +2,7 @@ package com.hydraboard.ime.dictionary
 
 import com.hydraboard.ime.data.CustomDictionaryEntry
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -17,6 +18,17 @@ class SpatialAutocorrectEngineTest {
         assertEquals("hello", engine.bestCorrection("helo", autocorrectEnabled = true))
         assertEquals("receive", engine.bestCorrection("recieve", autocorrectEnabled = true))
         assertEquals("type", engine.bestCorrection("tpye", autocorrectEnabled = true))
+    }
+
+    @Test
+    fun preservesCommonWordsAndNamesWithoutHijacking() {
+        val dict = DictionaryEngine.withMinimalJvmDefaults()
+        val engine = SpatialAutocorrectEngine(dict)
+
+        assertNull(engine.bestCorrection("Name", autocorrectEnabled = true))
+        assertNull(engine.bestCorrection("Sam", autocorrectEnabled = true))
+        assertNull(engine.bestCorrection("name", autocorrectEnabled = true))
+        assertNull(engine.bestCorrection("sam", autocorrectEnabled = true))
     }
 
     @Test
@@ -68,16 +80,26 @@ class SpatialAutocorrectEngineTest {
     }
 
     @Test
-    fun backspaceUndoStateRestoresRawWordOnce() {
+    fun backspaceUndoSuppressesReAutocorrectLoopInSession() {
         val dict = DictionaryEngine.withMinimalJvmDefaults()
         val engine = SpatialAutocorrectEngine(dict)
 
+        assertEquals("the", engine.bestCorrection("teh", autocorrectEnabled = true))
         engine.recordAutoCorrect(rawWord = "teh", correctedWord = "the", trailingSeparator = " ")
+
         val undo = engine.consumeUndo()
         assertEquals("teh", undo?.rawWord)
         assertEquals("the", undo?.correctedWord)
         assertEquals(" ", undo?.trailingSeparator)
-        // Consumed once -> second call returns null
         assertNull(engine.consumeUndo())
+
+        // After Backspace-to-Undo, pressing Space again must NEVER loop back to "the"
+        assertTrue(engine.isSuppressedInSession("teh"))
+        assertNull(engine.bestCorrection("teh", autocorrectEnabled = true))
+
+        // Clearing session restores normal behavior for the next input field
+        engine.clearSession()
+        assertFalse(engine.isSuppressedInSession("teh"))
+        assertEquals("the", engine.bestCorrection("teh", autocorrectEnabled = true))
     }
 }

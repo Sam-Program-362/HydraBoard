@@ -44,7 +44,7 @@ class ShiftModeControllerTest {
         val registry = ShiftModeRegistry.withBuiltInDefaults()
         val controller = ShiftModeController(registry)
 
-        assertEquals(1300L, ShiftModeController.HOLD_MENU_DURATION_MS)
+        assertEquals(1000L, ShiftModeController.HOLD_MENU_DURATION_MS)
         val menuOpen = controller.onShiftHoldTriggered()
         assertTrue(menuOpen.isModeMenuOpen)
         assertEquals(3, controller.availableMenuModes().size)

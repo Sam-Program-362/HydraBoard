@@ -55,14 +55,18 @@ class LayoutRegistry {
     }
 
     fun numberRow(): KeyboardRow = KeyboardRow(
-        keys = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0").map { digit ->
-            KeySpec(
-                id = "num_$digit",
-                primaryLabel = digit,
-                outputText = digit,
-                keyType = KeyType.SYMBOL,
-            )
-        }
+        keys = listOf(
+            sym("1", listOf("¹", "½", "⅓", "¼")),
+            sym("2", listOf("²", "⅔")),
+            sym("3", listOf("³", "¾", "⅜")),
+            sym("4", listOf("⁴")),
+            sym("5", listOf("⁵", "⅝")),
+            sym("6", listOf("⁶")),
+            sym("7", listOf("⁷", "⅞")),
+            sym("8", listOf("⁸")),
+            sym("9", listOf("⁹")),
+            sym("0", listOf("⁰", "∅")),
+        ).map { it.copy(id = "num_${it.primaryLabel}") }
     )
 
     companion object {
@@ -78,30 +82,30 @@ class LayoutRegistry {
                 rows = listOf(
                     KeyboardRow(
                         keys = listOf(
-                            letter("q", "1"),
-                            letter("w", "2"),
-                            letter("e", "3"),
-                            letter("r", "4"),
-                            letter("t", "5"),
-                            letter("y", "6"),
-                            letter("u", "7"),
-                            letter("i", "8"),
-                            letter("o", "9"),
-                            letter("p", "0"),
+                            letter("q", "1", listOf("1")),
+                            letter("w", "2", listOf("2")),
+                            letter("e", "3", listOf("3", "è", "é", "ê", "ë", "ē")),
+                            letter("r", "4", listOf("4")),
+                            letter("t", "5", listOf("5", "þ")),
+                            letter("y", "6", listOf("6", "ÿ")),
+                            letter("u", "7", listOf("7", "ù", "ú", "û", "ü", "ū")),
+                            letter("i", "8", listOf("8", "ì", "í", "î", "ï", "ī")),
+                            letter("o", "9", listOf("9", "ò", "ó", "ô", "ö", "œ", "ø", "ō")),
+                            letter("p", "0", listOf("0")),
                         )
                     ),
                     KeyboardRow(
                         horizontalInsetWeight = 0.45f,
                         keys = listOf(
-                            letter("a", "@"),
-                            letter("s", "#"),
-                            letter("d", "₹"),
-                            letter("f", "_"),
-                            letter("g", "&"),
-                            letter("h", "-"),
-                            letter("j", "+"),
-                            letter("k", "("),
-                            letter("l", ")"),
+                            letter("a", "@", listOf("@", "à", "á", "â", "ä", "æ", "ã", "å", "ā")),
+                            letter("s", "#", listOf("#", "ß", "ś", "š")),
+                            letter("d", "₹", listOf("₹", "$", "€", "£", "¥")),
+                            letter("f", "_", listOf("_")),
+                            letter("g", "&", listOf("&")),
+                            letter("h", "-", listOf("-", "–", "—")),
+                            letter("j", "+", listOf("+", "±")),
+                            letter("k", "(", listOf("(", "[", "{", "<")),
+                            letter("l", ")", listOf(")", "]", "}", ">")),
                         )
                     ),
                     KeyboardRow(
@@ -113,13 +117,13 @@ class LayoutRegistry {
                                 keyType = KeyType.SHIFT,
                                 weight = 1.48f,
                             ),
-                            letter("z", "*"),
-                            letter("x", "\""),
-                            letter("c", "'"),
-                            letter("v", ":"),
-                            letter("b", ";"),
-                            letter("n", "!"),
-                            letter("m", "?"),
+                            letter("z", "*", listOf("*", "ž", "ź", "ż")),
+                            letter("x", "\"", listOf("\"", "“", "”", "«", "»")),
+                            letter("c", "'", listOf("'", "ç", "ć", "č")),
+                            letter("v", ":", listOf(":")),
+                            letter("b", ";", listOf(";")),
+                            letter("n", "!", listOf("!", "ñ", "ń", "¡")),
+                            letter("m", "?", listOf("?", "¿")),
                             KeySpec(
                                 id = "backspace",
                                 primaryLabel = "⌫",
@@ -142,10 +146,32 @@ class LayoutRegistry {
                 id = KeyboardPageId.SYMBOLS_1,
                 rows = listOf(
                     KeyboardRow(
-                        keys = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0").map { sym(it) }
+                        keys = listOf(
+                            sym("1", listOf("¹", "½", "⅓", "¼", "⅛")),
+                            sym("2", listOf("²", "⅔")),
+                            sym("3", listOf("³", "¾", "⅜")),
+                            sym("4", listOf("⁴")),
+                            sym("5", listOf("⁵", "⅝")),
+                            sym("6", listOf("⁶")),
+                            sym("7", listOf("⁷", "⅞")),
+                            sym("8", listOf("⁸")),
+                            sym("9", listOf("⁹")),
+                            sym("0", listOf("⁰", "∅")),
+                        )
                     ),
                     KeyboardRow(
-                        keys = listOf("@", "#", "₹", "_", "&", "-", "+", "(", ")", "/").map { sym(it) }
+                        keys = listOf(
+                            sym("@"),
+                            sym("#", listOf("№")),
+                            sym("₹", listOf("$", "€", "£", "¥", "¢", "₱")),
+                            sym("_"),
+                            sym("&"),
+                            sym("-", listOf("–", "—", "·")),
+                            sym("+", listOf("±")),
+                            sym("(", listOf("[", "{", "<")),
+                            sym(")", listOf("]", "}", ">")),
+                            sym("/", listOf("\\")),
+                        )
                     ),
                     KeyboardRow(
                         keys = listOf(
@@ -156,13 +182,13 @@ class LayoutRegistry {
                                 keyType = KeyType.SYMBOLS_TOGGLE,
                                 weight = 1.48f,
                             ),
-                            sym("*"),
-                            sym("\""),
-                            sym("'"),
+                            sym("*", listOf("†", "‡", "★", "☆")),
+                            sym("\"", listOf("“", "”", "«", "»")),
+                            sym("'", listOf("‘", "’", "`")),
                             sym(":"),
                             sym(";"),
-                            sym("!"),
-                            sym("?"),
+                            sym("!", listOf("¡")),
+                            sym("?", listOf("¿")),
                             KeySpec(
                                 id = "backspace",
                                 primaryLabel = "⌫",
@@ -192,10 +218,32 @@ class LayoutRegistry {
                 id = KeyboardPageId.SYMBOLS_2,
                 rows = listOf(
                     KeyboardRow(
-                        keys = listOf("~", "`", "|", "•", "√", "π", "÷", "×", "§", "Δ").map { sym(it) }
+                        keys = listOf(
+                            sym("~"),
+                            sym("`"),
+                            sym("|"),
+                            sym("•", listOf("♪", "♥", "♠", "♦", "♣")),
+                            sym("√"),
+                            sym("π"),
+                            sym("÷"),
+                            sym("×"),
+                            sym("§", listOf("¶")),
+                            sym("Δ"),
+                        )
                     ),
                     KeyboardRow(
-                        keys = listOf("£", "¢", "€", "¥", "^", "°", "=", "{", "}", "\\").map { sym(it) }
+                        keys = listOf(
+                            sym("£"),
+                            sym("¢"),
+                            sym("€"),
+                            sym("¥"),
+                            sym("^", listOf("↑", "↓", "←", "→")),
+                            sym("°", listOf("′", "″")),
+                            sym("=", listOf("≠", "≈", "∞")),
+                            sym("{"),
+                            sym("}"),
+                            sym("\\"),
+                        )
                     ),
                     KeyboardRow(
                         keys = listOf(
@@ -206,11 +254,11 @@ class LayoutRegistry {
                                 keyType = KeyType.SYMBOLS_TOGGLE,
                                 weight = 1.48f,
                             ),
-                            sym("%"),
+                            sym("%", listOf("‰")),
                             sym("©"),
                             sym("®"),
                             sym("™"),
-                            sym("✓"),
+                            sym("✓", listOf("✗", "✔")),
                             sym("["),
                             sym("]"),
                             KeySpec(
@@ -227,7 +275,14 @@ class LayoutRegistry {
                         leftToggleId = "to_qwerty",
                         leftToggleType = KeyType.SYMBOLS_TOGGLE,
                         spacebarLabel = "English",
-                        secondKey = KeySpec("sym_lt", "<", "<", keyType = KeyType.SYMBOL, weight = 0.95f),
+                        secondKey = KeySpec(
+                            id = "sym_lt",
+                            primaryLabel = "<",
+                            outputText = "<",
+                            popupAlternates = listOf("<", "≤", "«"),
+                            keyType = KeyType.SYMBOL,
+                            weight = 0.95f,
+                        ),
                     ),
                 )
             )
@@ -265,19 +320,30 @@ class LayoutRegistry {
             )
         }
 
-        private fun letter(char: String, hint: String): KeySpec = KeySpec(
+        private fun letter(
+            char: String,
+            hint: String,
+            alternates: List<String> = listOf(hint),
+        ): KeySpec = KeySpec(
             id = "key_$char",
             primaryLabel = char,
             outputText = char,
             secondaryHint = hint,
             secondaryOutput = hint,
+            popupAlternates = alternates,
             keyType = KeyType.LETTER,
         )
 
-        private fun sym(char: String): KeySpec = KeySpec(
+        private fun sym(
+            char: String,
+            alternates: List<String> = emptyList(),
+        ): KeySpec = KeySpec(
             id = "sym_$char",
             primaryLabel = char,
             outputText = char,
+            secondaryHint = alternates.firstOrNull(),
+            secondaryOutput = alternates.firstOrNull(),
+            popupAlternates = alternates,
             keyType = KeyType.SYMBOL,
         )
 
@@ -290,6 +356,7 @@ class LayoutRegistry {
                 id = "comma",
                 primaryLabel = ",",
                 outputText = ",",
+                popupAlternates = listOf(",", ";", ":", "'", "\""),
                 keyType = KeyType.MODIFIER,
                 weight = 0.95f,
             ),
@@ -322,6 +389,7 @@ class LayoutRegistry {
                     id = "period",
                     primaryLabel = ".",
                     outputText = ".",
+                    popupAlternates = listOf(".", ",", "?", "!", "'", "\"", "-", "_", "/", ":", ";", "@"),
                     keyType = KeyType.MODIFIER,
                     weight = 0.95f,
                 ),
