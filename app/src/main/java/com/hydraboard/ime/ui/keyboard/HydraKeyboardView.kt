@@ -539,7 +539,7 @@ private fun dispatchKeyTap(
 ) {
     when (key.keyType) {
         KeyType.SHIFT -> callbacks.onShiftTap()
-        KeyType.BACKSPACE -> currentCallbacks.onBackspace()
+        KeyType.BACKSPACE -> callbacks.onBackspace()
         KeyType.ENTER -> callbacks.onEnter()
         KeyType.SYMBOLS_TOGGLE -> {
             val target = when (key.id) {
