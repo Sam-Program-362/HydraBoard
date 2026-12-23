@@ -1,6 +1,8 @@
 package com.hydraboard.ime.editing
 
 import com.hydraboard.ime.service.HydraInputMethodService
+import com.hydraboard.ime.shift.ShiftModeController
+import com.hydraboard.ime.shift.ShiftModeRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -14,6 +16,8 @@ class EditHistoryStackTest {
         val stack = EditHistoryStack()
         assertFalse(stack.canUndo)
         assertFalse(stack.canRedo)
+        assertNull(stack.popUndo())
+        assertNull(stack.popRedo())
 
         stack.recordEdit(deletedText = "", insertedText = "Hello ")
         stack.recordEdit(deletedText = "teh", insertedText = "the ")
@@ -31,17 +35,15 @@ class EditHistoryStackTest {
     }
 
     @Test
-    fun newEditClearsRedoBranchAndRespectsMaxDepth() {
-        val stack = EditHistoryStack(maxDepth = 3)
+    fun newEditClearsRedoBranchAndCoercesInvalidMaxDepth() {
+        val stack = EditHistoryStack(maxDepth = 0)
         stack.recordEdit("", "a")
         stack.recordEdit("", "b")
-        stack.recordEdit("", "c")
-        stack.recordEdit("", "d")
-        assertEquals(3, stack.undoDepth)
+        assertEquals(1, stack.undoDepth)
 
         stack.popUndo()
         assertTrue(stack.canRedo)
-        stack.recordEdit("", "e")
+        stack.recordEdit("", "c")
         assertFalse(stack.canRedo)
         assertNull(stack.popRedo())
     }
@@ -58,13 +60,27 @@ class EditHistoryStackTest {
     }
 
     @Test
-    fun trailingWordAndSwipeDeleteHelpersWorkAccurately() {
-        assertEquals("world", HydraInputMethodService.extractTrailingWord("Hello world"))
-        assertEquals("Hello", HydraInputMethodService.extractPreviousWord("Hello world", "world"))
+    fun trailingWordPunctuationAndSwipeDeleteHelpersWorkAccurately() {
+        assertEquals("world", HydraInputMethodService.extractTrailingWord("Hello, world"))
+        assertEquals("Hello", HydraInputMethodService.extractPreviousWord("Hello, world", "world"))
+        assertEquals("don\u2019t", HydraInputMethodService.extractTrailingWord("I don\u2019t"))
         assertTrue(HydraInputMethodService.shouldAutoCapitalize(""))
         assertTrue(HydraInputMethodService.shouldAutoCapitalize("Done. "))
         assertFalse(HydraInputMethodService.shouldAutoCapitalize("Done."))
         assertEquals(5, HydraInputMethodService.countCharsForTrailingWords("Hello world", 1))
         assertEquals(11, HydraInputMethodService.countCharsForTrailingWords("Hello world", 2))
+        assertEquals(0, HydraInputMethodService.countCharsForTrailingWords("   ", 1))
+        assertEquals(0, HydraInputMethodService.countCharsForTrailingWords("Hello", 0))
+    }
+
+    @Test
+    fun autoCapDoesNotPolluteDoubleTapCapsLock() {
+        val controller = ShiftModeController()
+        val afterAutoCap = controller.enableSingleCapIfNormal()
+        assertEquals(ShiftModeRegistry.MODE_SINGLE_CAP, afterAutoCap.activeModeId)
+
+        // Immediate manual tap should turn Single Cap off back to Normal, NOT trigger CAPS LOCK
+        val afterTap = controller.onShiftTap(100L)
+        assertEquals(ShiftModeRegistry.MODE_NORMAL, afterTap.activeModeId)
     }
 }

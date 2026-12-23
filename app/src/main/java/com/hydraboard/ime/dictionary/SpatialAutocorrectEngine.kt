@@ -51,17 +51,18 @@ class SpatialAutocorrectEngine(
     }
 
     /**
-     * Resolves the best autocorrect replacement for [rawWord] on space/punctuation commit.
-     * Returns null if [rawWord] is already valid, too short, contains digits, or no close match exists.
+     * Resolves the best replacement for [rawWord] on space/punctuation commit:
+     * 1. User custom shortcut expansions always resolve (even if autocorrect is disabled or 1-char).
+     * 2. Spatial autocorrect resolves when [autocorrectEnabled] is true and [rawWord] is not exact.
      */
     fun bestCorrection(rawWord: String, autocorrectEnabled: Boolean): String? {
-        if (!autocorrectEnabled) return null
         val trimmed = rawWord.trim()
-        if (trimmed.length < 2) return null
+        if (trimmed.isEmpty()) return null
 
-        // Exact shortcut expansion takes top priority
+        // Exact shortcut expansion always takes top priority
         dictionary.lookupShortcut(trimmed)?.let { return it }
 
+        if (!autocorrectEnabled || trimmed.length < 2) return null
         if (!trimmed.all { it.isLetter() || it == '\'' }) return null
         if (dictionary.containsExact(trimmed)) return null
 
@@ -112,9 +113,11 @@ class SpatialAutocorrectEngine(
         )
 
         fun substitutionCost(a: Char, b: Char): Double {
-            if (a == b) return 0.0
-            val pa = KEY_COORDS[a]
-            val pb = KEY_COORDS[b]
+            val la = a.lowercaseChar()
+            val lb = b.lowercaseChar()
+            if (la == lb) return 0.0
+            val pa = KEY_COORDS[la]
+            val pb = KEY_COORDS[lb]
             if (pa == null || pb == null) return 1.0
             val dist = hypot(pa.first - pb.first, pa.second - pb.second)
             return when {
@@ -125,8 +128,10 @@ class SpatialAutocorrectEngine(
         }
 
         fun weightedDamerauDistance(a: String, b: String): Double {
-            val n = a.length
-            val m = b.length
+            val sa = a.lowercase(Locale.ROOT)
+            val sb = b.lowercase(Locale.ROOT)
+            val n = sa.length
+            val m = sb.length
             if (n == 0) return m.toDouble()
             if (m == 0) return n.toDouble()
 
@@ -136,12 +141,12 @@ class SpatialAutocorrectEngine(
 
             for (i in 1..n) {
                 for (j in 1..m) {
-                    val subCost = substitutionCost(a[i - 1], b[j - 1])
+                    val subCost = substitutionCost(sa[i - 1], sb[j - 1])
                     var best = min(
                         min(dp[i - 1][j] + 0.9, dp[i][j - 1] + 0.9),
                         dp[i - 1][j - 1] + subCost,
                     )
-                    if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]) {
+                    if (i > 1 && j > 1 && sa[i - 1] == sb[j - 2] && sa[i - 2] == sb[j - 1]) {
                         best = min(best, dp[i - 2][j - 2] + 0.55)
                     }
                     dp[i][j] = best
@@ -154,9 +159,9 @@ class SpatialAutocorrectEngine(
             if (rawWord.isEmpty() || target.isEmpty()) return target
             return when {
                 rawWord.length > 1 && rawWord.all { !it.isLetter() || it.isUpperCase() } ->
-                    target.uppercase(Locale.getDefault())
+                    target.uppercase(Locale.ROOT)
                 rawWord.first().isUpperCase() ->
-                    target.replaceFirstChar { it.titlecase(Locale.getDefault()) }
+                    target.replaceFirstChar { it.titlecase(Locale.ROOT) }
                 else -> target
             }
         }

@@ -93,6 +93,18 @@ class ShiftModeController(
 
     fun availableMenuModes(): List<ShiftModeOption> = registry.allModes()
 
+    /**
+     * Programmatic auto-capitalization transition from Normal -> Single Cap without
+     * polluting [lastTapTimestampMs] (preventing accidental double-tap CAPS LOCK)
+     * or dismissing an open Shift Mode Menu.
+     */
+    fun enableSingleCapIfNormal(): ShiftState {
+        if (state.activeModeId == ShiftModeRegistry.MODE_NORMAL && !state.isModeMenuOpen) {
+            state = state.copy(activeModeId = ShiftModeRegistry.MODE_SINGLE_CAP)
+        }
+        return state
+    }
+
     fun onShiftTap(nowMs: Long): ShiftState {
         if (state.isModeMenuOpen) {
             state = state.copy(isModeMenuOpen = false)

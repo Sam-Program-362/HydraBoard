@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import java.util.Locale
 import java.util.UUID
 
 private val Context.customDictDataStore: DataStore<Preferences> by preferencesDataStore(
@@ -35,7 +36,7 @@ class CustomDictionaryRepository(private val context: Context) {
 
     suspend fun addEntry(rawWord: String, rawShortcut: String = ""): Boolean {
         val word = rawWord.trim().take(MAX_WORD_LEN)
-        val shortcut = rawShortcut.trim().lowercase().take(MAX_SHORTCUT_LEN)
+        val shortcut = rawShortcut.trim().lowercase(Locale.ROOT).take(MAX_SHORTCUT_LEN)
         if (word.isEmpty()) return false
 
         context.customDictDataStore.edit { prefs ->
@@ -67,7 +68,11 @@ class CustomDictionaryRepository(private val context: Context) {
         const val MAX_ENTRIES = 1000
 
         private fun escapeField(value: String): String =
-            value.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n")
+            value
+                .replace("\\", "\\\\")
+                .replace("\t", "\\t")
+                .replace("\n", "\\n")
+                .replace("\r", "\\r")
 
         private fun unescapeField(value: String): String {
             val sb = StringBuilder(value.length)
@@ -78,6 +83,7 @@ class CustomDictionaryRepository(private val context: Context) {
                     when (value[i + 1]) {
                         't' -> sb.append('\t')
                         'n' -> sb.append('\n')
+                        'r' -> sb.append('\r')
                         '\\' -> sb.append('\\')
                         else -> sb.append(value[i + 1])
                     }
@@ -91,7 +97,7 @@ class CustomDictionaryRepository(private val context: Context) {
         }
 
         internal fun encodeEntries(entries: List<CustomDictionaryEntry>): String =
-            entries.joinToString("\n") { entry ->
+            entries.take(MAX_ENTRIES).joinToString("\n") { entry ->
                 "${escapeField(entry.id)}\t${escapeField(entry.word)}\t${escapeField(entry.shortcut)}"
             }
 
@@ -104,7 +110,7 @@ class CustomDictionaryRepository(private val context: Context) {
                 val word = unescapeField(parts[1])
                 val shortcut = if (parts.size >= 3) unescapeField(parts[2]) else ""
                 if (id.isBlank() || word.isBlank()) null else CustomDictionaryEntry(id, word, shortcut)
-            }.toList()
+            }.take(MAX_ENTRIES).toList()
         }
     }
 }

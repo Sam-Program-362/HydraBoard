@@ -14,8 +14,9 @@ data class EditDelta(
  * Strictly cleared on password/sensitive fields and input-view close.
  */
 class EditHistoryStack(
-    private val maxDepth: Int = DEFAULT_MAX_DEPTH,
+    maxDepth: Int = DEFAULT_MAX_DEPTH,
 ) {
+    private val effectiveMaxDepth: Int = maxDepth.coerceAtLeast(1)
     private val undoStack = ArrayDeque<EditDelta>()
     private val redoStack = ArrayDeque<EditDelta>()
 
@@ -32,7 +33,7 @@ class EditHistoryStack(
         if (deletedText.isEmpty() && insertedText.isEmpty()) return
         if (deletedText == insertedText) return
 
-        if (undoStack.size >= maxDepth) {
+        if (undoStack.size >= effectiveMaxDepth) {
             undoStack.removeFirst()
         }
         undoStack.addLast(EditDelta(deletedText = deletedText, insertedText = insertedText))
@@ -53,7 +54,7 @@ class EditHistoryStack(
      */
     fun popRedo(): EditDelta? {
         val next = redoStack.removeLastOrNull() ?: return null
-        if (undoStack.size >= maxDepth) {
+        if (undoStack.size >= effectiveMaxDepth) {
             undoStack.removeFirst()
         }
         undoStack.addLast(next)

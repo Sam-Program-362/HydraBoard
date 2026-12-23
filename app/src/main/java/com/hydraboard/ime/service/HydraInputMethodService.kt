@@ -66,6 +66,7 @@ class HydraInputMethodService :
     private var currentSuggestions by mutableStateOf<List<SuggestionItem>>(emptyList())
     private var latestConfig: KeyboardGeometryConfig = KeyboardGeometryConfig()
     private var isSensitiveField: Boolean = false
+    private var isNoLearningField: Boolean = false
     private var lastSpaceTapMs: Long = Long.MIN_VALUE
 
     override fun onCreate() {
@@ -170,6 +171,7 @@ class HydraInputMethodService :
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         isSensitiveField = isPasswordInput(info)
+        isNoLearningField = isSensitiveField || isNoPersonalizedLearning(info)
         surfaceMode = KeyboardSurfaceMode.KEYBOARD
         isSelectionMode = false
         lastSpaceTapMs = Long.MIN_VALUE
@@ -193,6 +195,7 @@ class HydraInputMethodService :
         precedingText = ""
         currentSuggestions = emptyList()
         isSensitiveField = false
+        isNoLearningField = false
         lastSpaceTapMs = Long.MIN_VALUE
         editHistory.clear()
         syncHistoryFlags()
@@ -206,7 +209,9 @@ class HydraInputMethodService :
         precedingText = ""
         currentSuggestions = emptyList()
         isSensitiveField = false
+        isNoLearningField = false
         editHistory.clear()
+        runCatching { (application as? HydraBoardApplication)?.autocorrectEngine?.clearUndo() }
         lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
         store.clear()
         super.onDestroy()
@@ -261,19 +266,16 @@ class HydraInputMethodService :
                     syncHistoryFlags()
                     app.dictionaryEngine.recordLearnedWord(
                         word = correction,
-                        isSensitiveField = isSensitiveField,
+                        isSensitiveField = isNoLearningField,
                         learningEnabled = latestConfig.learnTypedWordsEnabled,
                     )
                     refreshContextAndSuggestions()
-                    if (rawText in SENTENCE_END_PUNCTUATION) {
-                        applyAutoCapIfEligible(currentInputEditorInfo)
-                    }
                     return
                 } else {
                     app.autocorrectEngine.clearUndo()
                     app.dictionaryEngine.recordLearnedWord(
                         word = currentWord,
-                        isSensitiveField = isSensitiveField,
+                        isSensitiveField = isNoLearningField,
                         learningEnabled = latestConfig.learnTypedWordsEnabled,
                     )
                 }
@@ -289,11 +291,8 @@ class HydraInputMethodService :
         editHistory.recordEdit(deletedText = "", insertedText = transformed, isSensitiveField = isSensitiveField)
         syncHistoryFlags()
 
-        if (!isSensitiveField) {
-            precedingText = (precedingText.toString() + transformed).takeLast(4)
-        }
         refreshContextAndSuggestions()
-        if (transformed.endsWith(". ") || transformed.endsWith("! ") || transformed.endsWith("? ")) {
+        if (rawText == " " || transformed.endsWith(". ") || transformed.endsWith("! ") || transformed.endsWith("? ")) {
             applyAutoCapIfEligible(currentInputEditorInfo)
         }
     }
@@ -301,6 +300,7 @@ class HydraInputMethodService :
     private fun handleSuggestionTap(item: SuggestionItem) {
         val ic = currentInputConnection ?: return
         val app = application as HydraBoardApplication
+        lastSpaceTapMs = Long.MIN_VALUE
         app.autocorrectEngine.clearUndo()
 
         if (item.isEmoji) {
@@ -322,7 +322,7 @@ class HydraInputMethodService :
         syncHistoryFlags()
         app.dictionaryEngine.recordLearnedWord(
             word = item.text,
-            isSensitiveField = isSensitiveField,
+            isSensitiveField = isNoLearningField,
             learningEnabled = latestConfig.learnTypedWordsEnabled,
         )
         refreshContextAndSuggestions()
@@ -352,7 +352,7 @@ class HydraInputMethodService :
             }
         }
 
-        val selected = ic.getSelectedText(0)?.toString().orEmpty()
+        val selected = if (isSensitiveField) "" else ic.getSelectedText(0)?.toString().orEmpty()
         if (selected.isNotEmpty()) {
             ic.commitText("", 1)
             editHistory.recordEdit(deletedText = selected, insertedText = "", isSensitiveField = isSensitiveField)
@@ -367,6 +367,7 @@ class HydraInputMethodService :
 
     private fun handleSpacebarCursorMove(delta: Int) {
         val ic = currentInputConnection ?: return
+        lastSpaceTapMs = Long.MIN_VALUE
         val keyCode = if (delta > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT
         sendDpadKey(ic, keyCode, shiftHeld = false)
         (application as HydraBoardApplication).autocorrectEngine.clearUndo()
@@ -375,7 +376,13 @@ class HydraInputMethodService :
 
     private fun handleBackspaceSwipeDeleteWords(wordCount: Int) {
         val ic = currentInputConnection ?: return
+        lastSpaceTapMs = Long.MIN_VALUE
         if (wordCount <= 0) return
+        if (isSensitiveField) {
+            // Never read password text into IME memory
+            ic.deleteSurroundingText(1, 0)
+            return
+        }
         val before = ic.getTextBeforeCursor(160, 0)?.toString().orEmpty()
         val deleteLen = countCharsForTrailingWords(before, wordCount)
         if (deleteLen > 0) {
@@ -404,7 +411,7 @@ class HydraInputMethodService :
 
     private fun handlePanelCut() {
         val ic = currentInputConnection ?: return
-        val selected = ic.getSelectedText(0)?.toString().orEmpty()
+        val selected = if (isSensitiveField) "" else ic.getSelectedText(0)?.toString().orEmpty()
         ic.performContextMenuAction(android.R.id.cut)
         if (selected.isNotEmpty()) {
             editHistory.recordEdit(deletedText = selected, insertedText = "", isSensitiveField = isSensitiveField)
@@ -417,7 +424,7 @@ class HydraInputMethodService :
     private fun handlePanelPaste() {
         val ic = currentInputConnection ?: return
         val beforeLen = if (isSensitiveField) 0 else ic.getTextBeforeCursor(200, 0)?.length ?: 0
-        val selected = ic.getSelectedText(0)?.toString().orEmpty()
+        val selected = if (isSensitiveField) "" else ic.getSelectedText(0)?.toString().orEmpty()
         ic.performContextMenuAction(android.R.id.paste)
         if (!isSensitiveField) {
             val after = ic.getTextBeforeCursor(200, 0)?.toString().orEmpty()
@@ -459,6 +466,7 @@ class HydraInputMethodService :
 
     private fun handleEnter() {
         val ic = currentInputConnection ?: return
+        lastSpaceTapMs = Long.MIN_VALUE
         val editorInfo = currentInputEditorInfo
         val actionId = editorInfo?.imeOptions?.and(EditorInfo.IME_MASK_ACTION)
             ?: EditorInfo.IME_ACTION_NONE
@@ -481,7 +489,7 @@ class HydraInputMethodService :
 
         val before = currentInputConnection?.getTextBeforeCursor(8, 0)?.toString().orEmpty()
         if (shouldAutoCapitalize(before)) {
-            shiftState = shiftController.onShiftTap(SystemClock.uptimeMillis())
+            shiftState = shiftController.enableSingleCapIfNormal()
         }
     }
 
@@ -532,7 +540,8 @@ class HydraInputMethodService :
     companion object {
         private const val DOUBLE_SPACE_WINDOW_MS = 450L
         private val WORD_BOUNDARY_TRIGGERS = setOf(' ', '.', ',', '!', '?', ';', ':')
-        private val SENTENCE_END_PUNCTUATION = setOf(".", "!", "?")
+
+        private fun Char.isWordChar(): Boolean = isLetter() || this == '\'' || this == '\u2019'
 
         fun isPasswordInput(info: EditorInfo?): Boolean {
             val inputType = info?.inputType ?: return false
@@ -545,6 +554,11 @@ class HydraInputMethodService :
                 InputType.TYPE_CLASS_NUMBER -> variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD
                 else -> false
             }
+        }
+
+        fun isNoPersonalizedLearning(info: EditorInfo?): Boolean {
+            val imeOptions = info?.imeOptions ?: return false
+            return (imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0
         }
 
         fun isNoAutoCapInput(info: EditorInfo?): Boolean {
@@ -567,33 +581,41 @@ class HydraInputMethodService :
         fun extractTrailingWord(beforeCursor: String): String {
             if (beforeCursor.isEmpty()) return ""
             var i = beforeCursor.length - 1
-            while (i >= 0 && (beforeCursor[i].isLetter() || beforeCursor[i] == '\'')) {
+            while (i >= 0 && beforeCursor[i].isWordChar()) {
                 i--
             }
-            return beforeCursor.substring(i + 1)
+            return beforeCursor.substring(i + 1).trim('\'', '\u2019')
         }
 
         fun extractPreviousWord(beforeCursor: String, currentWord: String): String {
-            val prefix = beforeCursor.dropLast(currentWord.length).trimEnd()
-            if (prefix.isEmpty()) return ""
-            var i = prefix.length - 1
-            while (i >= 0 && (prefix[i].isLetter() || prefix[i] == '\'')) {
-                i--
+            val withoutCurrent = if (currentWord.isNotEmpty() && beforeCursor.endsWith(currentWord)) {
+                beforeCursor.dropLast(currentWord.length)
+            } else {
+                beforeCursor
             }
-            return prefix.substring(i + 1)
+            var end = withoutCurrent.length - 1
+            while (end >= 0 && !withoutCurrent[end].isWordChar()) {
+                end--
+            }
+            if (end < 0) return ""
+            var start = end
+            while (start >= 0 && withoutCurrent[start].isWordChar()) {
+                start--
+            }
+            return withoutCurrent.substring(start + 1, end + 1).trim('\'', '\u2019')
         }
 
         fun countCharsForTrailingWords(beforeCursor: String, wordCount: Int): Int {
             if (beforeCursor.isEmpty() || wordCount <= 0) return 0
             var idx = beforeCursor.length - 1
-            var wordsRemaining = wordCount
-            while (idx >= 0 && wordsRemaining > 0) {
+            var wordsDeleted = 0
+            while (idx >= 0 && wordsDeleted < wordCount) {
                 while (idx >= 0 && beforeCursor[idx].isWhitespace()) idx--
                 if (idx < 0) break
                 while (idx >= 0 && !beforeCursor[idx].isWhitespace()) idx--
-                wordsRemaining--
+                wordsDeleted++
             }
-            return beforeCursor.length - (idx + 1)
+            return if (wordsDeleted == 0) 0 else beforeCursor.length - (idx + 1)
         }
     }
 }

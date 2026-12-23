@@ -485,106 +485,113 @@ private fun HydraKeyButton(
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     isPressed = true
-                    if (config.hapticEnabled) {
-                        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                    }
+                    var holdJob: Job? = null
+                    try {
+                        if (config.hapticEnabled) {
+                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                        }
 
-                    if (key.keyType == KeyType.SPACE) {
-                        var lastX = down.position.x
-                        var accumDx = 0f
-                        var glided = false
-                        while (true) {
-                            val event = awaitPointerEvent(PointerEventPass.Main)
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) {
-                                break
-                            }
-                            val dx = change.position.x - lastX
-                            lastX = change.position.x
-                            accumDx += dx
-                            while (abs(accumDx) >= spaceGlideStepPx) {
-                                val step = if (accumDx > 0f) 1 else -1
-                                accumDx -= step * spaceGlideStepPx
-                                glided = true
-                                if (config.hapticEnabled) {
-                                    view.performHapticFeedback(HapticFeedbackConstants.TEXT_HANDLE_MOVE)
+                        if (key.keyType == KeyType.SPACE) {
+                            var lastX = down.position.x
+                            var accumDx = 0f
+                            var glided = false
+                            var pointerUpClean = false
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Main)
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) {
+                                    pointerUpClean = !change.isConsumed
+                                    break
                                 }
-                                currentCallbacks.onSpacebarCursorMove(step)
-                            }
-                            if (glided) change.consume()
-                        }
-                        isPressed = false
-                        if (!glided) {
-                            dispatchKeyTap(key, currentCallbacks)
-                        }
-                        return@awaitEachGesture
-                    }
-
-                    var holdConsumed = false
-                    var swipeWordsCount = 0
-                    val holdJob: Job? = when {
-                        key.keyType == KeyType.SHIFT -> scope.launch {
-                            delay(ShiftModeController.HOLD_MENU_DURATION_MS)
-                            holdConsumed = true
-                            currentCallbacks.onShiftHoldMenu()
-                        }
-                        key.keyType == KeyType.BACKSPACE -> scope.launch {
-                            delay(config.longPressDelayMs)
-                            if (swipeWordsCount == 0) {
-                                holdConsumed = true
-                                while (true) {
-                                    currentCallbacks.onBackspace()
-                                    delay(55L)
-                                }
-                            }
-                        }
-                        key.secondaryOutput != null -> scope.launch {
-                            delay(config.longPressDelayMs)
-                            holdConsumed = true
-                            currentCallbacks.onCommitText(key.secondaryOutput)
-                        }
-                        else -> null
-                    }
-
-                    if (key.keyType == KeyType.BACKSPACE) {
-                        val startX = down.position.x
-                        var pointerUpClean = false
-                        while (true) {
-                            val event = awaitPointerEvent(PointerEventPass.Main)
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) {
-                                pointerUpClean = true
-                                break
-                            }
-                            val dragLeft = startX - change.position.x
-                            if (dragLeft >= backspaceSwipeStepPx) {
-                                holdJob?.cancel()
-                                val words = (dragLeft / backspaceSwipeStepPx).toInt().coerceAtLeast(1)
-                                if (words != swipeWordsCount) {
-                                    swipeWordsCount = words
+                                val dx = change.position.x - lastX
+                                lastX = change.position.x
+                                accumDx += dx
+                                while (abs(accumDx) >= spaceGlideStepPx) {
+                                    val step = if (accumDx > 0f) 1 else -1
+                                    accumDx -= step * spaceGlideStepPx
+                                    glided = true
                                     if (config.hapticEnabled) {
                                         view.performHapticFeedback(HapticFeedbackConstants.TEXT_HANDLE_MOVE)
                                     }
+                                    currentCallbacks.onSpacebarCursorMove(step)
                                 }
-                                change.consume()
+                                if (glided) change.consume()
                             }
+                            if (!glided && pointerUpClean) {
+                                dispatchKeyTap(key, currentCallbacks)
+                            }
+                            return@awaitEachGesture
                         }
-                        holdJob?.cancel()
-                        isPressed = false
-                        if (swipeWordsCount > 0 && pointerUpClean) {
-                            currentCallbacks.onBackspaceSwipeDeleteWords(swipeWordsCount)
-                        } else if (pointerUpClean && !holdConsumed) {
+
+                        var holdConsumed = false
+                        var swipeWordsCount = 0
+                        holdJob = when {
+                            key.keyType == KeyType.SHIFT -> scope.launch {
+                                delay(ShiftModeController.HOLD_MENU_DURATION_MS)
+                                holdConsumed = true
+                                currentCallbacks.onShiftHoldMenu()
+                            }
+                            key.keyType == KeyType.BACKSPACE -> scope.launch {
+                                delay(config.longPressDelayMs)
+                                if (swipeWordsCount == 0) {
+                                    holdConsumed = true
+                                    while (true) {
+                                        currentCallbacks.onBackspace()
+                                        delay(55L)
+                                    }
+                                }
+                            }
+                            key.secondaryOutput != null -> scope.launch {
+                                delay(config.longPressDelayMs)
+                                holdConsumed = true
+                                currentCallbacks.onCommitText(key.secondaryOutput)
+                            }
+                            else -> null
+                        }
+
+                        if (key.keyType == KeyType.BACKSPACE) {
+                            val startX = down.position.x
+                            var pointerUpClean = false
+                            var startedSwipe = false
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Main)
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) {
+                                    pointerUpClean = !change.isConsumed
+                                    break
+                                }
+                                val dragLeft = startX - change.position.x
+                                if (dragLeft >= backspaceSwipeStepPx) {
+                                    holdJob?.cancel()
+                                    startedSwipe = true
+                                    val words = (dragLeft / backspaceSwipeStepPx).toInt().coerceAtLeast(1)
+                                    if (words != swipeWordsCount) {
+                                        swipeWordsCount = words
+                                        if (config.hapticEnabled) {
+                                            view.performHapticFeedback(HapticFeedbackConstants.TEXT_HANDLE_MOVE)
+                                        }
+                                    }
+                                    change.consume()
+                                } else if (startedSwipe) {
+                                    swipeWordsCount = 0
+                                    change.consume()
+                                }
+                            }
+                            if (swipeWordsCount > 0 && pointerUpClean) {
+                                currentCallbacks.onBackspaceSwipeDeleteWords(swipeWordsCount)
+                            } else if (!startedSwipe && pointerUpClean && !holdConsumed) {
+                                dispatchKeyTap(key, currentCallbacks)
+                            }
+                            return@awaitEachGesture
+                        }
+
+                        val up = waitForUpOrCancellation()
+                        if (up != null && !holdConsumed) {
                             dispatchKeyTap(key, currentCallbacks)
                         }
-                        return@awaitEachGesture
-                    }
-
-                    val up = waitForUpOrCancellation()
-                    holdJob?.cancel()
-                    isPressed = false
-
-                    if (up != null && !holdConsumed) {
-                        dispatchKeyTap(key, currentCallbacks)
+                    } finally {
+                        holdJob?.cancel()
+                        isPressed = false
                     }
                 }
             },
