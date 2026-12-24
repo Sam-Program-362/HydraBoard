@@ -126,4 +126,50 @@ class SuggestionStripControllerTest {
         assertEquals("the", items[1].text)
         assertTrue(items[1].isPrimary)
     }
+
+    @Test
+    fun emojiReplacesComposingWordOnlyOnExactKeywordMatch() {
+        val dict = DictionaryEngine.withMinimalJvmDefaults()
+        val controller = SuggestionStripController(dict, SpatialAutocorrectEngine(dict))
+
+        val exactMatch = controller.buildSuggestions(
+            composingWord = "happy",
+            previousWord = "",
+            slotCount = 4,
+            emojiSuggestionEnabled = true,
+            autocorrectEnabled = true,
+        )
+        assertTrue(exactMatch.last().isEmoji)
+        assertTrue(exactMatch.last().replacesComposingWord)
+
+        val unrelatedWord = controller.buildSuggestions(
+            composingWord = "Sam",
+            previousWord = "",
+            slotCount = 4,
+            emojiSuggestionEnabled = true,
+            autocorrectEnabled = true,
+        )
+        assertTrue(unrelatedWord.last().isEmoji)
+        assertFalse(unrelatedWord.last().replacesComposingWord)
+
+        val prefixOnly = controller.buildSuggestions(
+            composingWord = "hap",
+            previousWord = "",
+            slotCount = 4,
+            emojiSuggestionEnabled = true,
+            autocorrectEnabled = true,
+        )
+        assertTrue(prefixOnly.last().isEmoji)
+        assertFalse(prefixOnly.last().replacesComposingWord)
+
+        val afterSpace = controller.buildSuggestions(
+            composingWord = "",
+            previousWord = "happy",
+            slotCount = 4,
+            emojiSuggestionEnabled = true,
+            autocorrectEnabled = true,
+        )
+        assertTrue(afterSpace.last().isEmoji)
+        assertFalse(afterSpace.last().replacesComposingWord)
+    }
 }

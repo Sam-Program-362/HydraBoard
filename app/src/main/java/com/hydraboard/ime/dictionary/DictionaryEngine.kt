@@ -186,6 +186,12 @@ class DictionaryEngine {
 
     fun lookupShortcut(token: String): String? = customShortcuts[token.lowercase(Locale.ROOT)]
 
+    fun lookupExactEmoji(word: String): String? {
+        val lower = word.trim().lowercase(Locale.ROOT)
+        if (lower.isEmpty()) return null
+        return emojiMap[lower]
+    }
+
     fun lookupEmoji(wordOrPrefix: String): String? {
         val lower = wordOrPrefix.trim().lowercase(Locale.ROOT)
         if (lower.isEmpty()) return null

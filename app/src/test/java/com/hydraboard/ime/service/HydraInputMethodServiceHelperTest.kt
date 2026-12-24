@@ -1,6 +1,7 @@
 package com.hydraboard.ime.service
 
 import org.junit.Assert.assertEquals
+import com.hydraboard.ime.model.SuggestionItem
 import org.junit.Test
 
 class HydraInputMethodServiceHelperTest {
@@ -45,5 +46,58 @@ class HydraInputMethodServiceHelperTest {
         val accentLen = HydraInputMethodService.lastGraphemeClusterLength(withAccent)
         assertEquals(2, accentLen)
         assertEquals("caf", withAccent.dropLast(accentLen))
+    }
+
+    @Test
+    fun emojiSuggestionTapReplacesExactMatchAndAppendsWithSpaceOtherwise() {
+        // Exact match: "Smile" + tap 😊 -> "😊 "
+        val exactItem = SuggestionItem(text = "😊", isEmoji = true, replacesComposingWord = true)
+        val exactEdit = HydraInputMethodService.resolveSuggestionTapEdit(
+            beforeCursor = "Smile",
+            item = exactItem,
+            exactEmojiForComposing = "😊",
+        )
+        assertEquals(5, exactEdit.deleteCount)
+        assertEquals("Smile", exactEdit.deletedText)
+        assertEquals("😊 ", exactEdit.insertedText)
+
+        // Unrelated word: "Sam" + tap 😊 -> "Sam 😊 " (never replaces "Sam" and never glues "Sam😊")
+        val fallbackItem = SuggestionItem(text = "😊", isEmoji = true, replacesComposingWord = false)
+        val appendWithSpace = HydraInputMethodService.resolveSuggestionTapEdit(
+            beforeCursor = "Sam",
+            item = fallbackItem,
+            exactEmojiForComposing = null,
+        )
+        assertEquals(0, appendWithSpace.deleteCount)
+        assertEquals("", appendWithSpace.deletedText)
+        assertEquals(" 😊 ", appendWithSpace.insertedText)
+
+        // Already followed by a space: "Sam " + tap 🥞 -> "Sam 🥞 " (no double space)
+        val pancakeItem = SuggestionItem(text = "🥞", isEmoji = true, replacesComposingWord = false)
+        val afterSpace = HydraInputMethodService.resolveSuggestionTapEdit(
+            beforeCursor = "Sam ",
+            item = pancakeItem,
+            exactEmojiForComposing = null,
+        )
+        assertEquals(0, afterSpace.deleteCount)
+        assertEquals("🥞 ", afterSpace.insertedText)
+
+        // Empty field: "" + tap 😊 -> "😊 "
+        val emptyField = HydraInputMethodService.resolveSuggestionTapEdit(
+            beforeCursor = "",
+            item = fallbackItem,
+            exactEmojiForComposing = null,
+        )
+        assertEquals(0, emptyField.deleteCount)
+        assertEquals("😊 ", emptyField.insertedText)
+
+        // Stale flag race guard: item had replacesComposingWord=true but live word changed to "Sam"
+        val staleRace = HydraInputMethodService.resolveSuggestionTapEdit(
+            beforeCursor = "Sam",
+            item = exactItem,
+            exactEmojiForComposing = null,
+        )
+        assertEquals(0, staleRace.deleteCount)
+        assertEquals(" 😊 ", staleRace.insertedText)
     }
 }
