@@ -45,13 +45,21 @@ class SuggestionStripController(
 
         if (!reserveRightmostEmoji) return textItems
 
-        val contextualEmoji = dictionary.lookupEmoji(composingWord.ifBlank { previousWord })
+        val trimmedComposing = composingWord.trim()
+        val exactComposingEmoji = if (trimmedComposing.isNotEmpty()) {
+            dictionary.lookupExactEmoji(trimmedComposing)
+        } else {
+            null
+        }
+        val contextualEmoji = exactComposingEmoji
+            ?: dictionary.lookupEmoji(trimmedComposing.ifBlank { previousWord })
             ?: DEFAULT_CONTEXTUAL_EMOJI
 
         return textItems + SuggestionItem(
             text = contextualEmoji,
             isPrimary = false,
             isEmoji = true,
+            replacesComposingWord = exactComposingEmoji != null,
         )
     }
 

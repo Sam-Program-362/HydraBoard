@@ -446,12 +446,25 @@ class HydraInputMethodService :
 
         val before = if (isSensitiveField) "" else ic.getTextBeforeCursor(48, 0)?.toString().orEmpty()
         val composing = extractTrailingWord(before)
-        if (composing.isNotEmpty()) {
-            ic.deleteSurroundingText(composing.length, 0)
+        val exactEmoji = if (item.isEmoji && composing.isNotEmpty()) {
+            app.dictionaryEngine.lookupExactEmoji(composing)
+        } else {
+            null
         }
-        val insertion = "${item.text} "
-        ic.commitText(insertion, 1)
-        editHistory.recordEdit(deletedText = composing, insertedText = insertion, isSensitiveField = isSensitiveField)
+        val edit = resolveSuggestionTapEdit(
+            beforeCursor = before,
+            item = item,
+            exactEmojiForComposing = exactEmoji,
+        )
+        if (edit.deleteCount > 0) {
+            ic.deleteSurroundingText(edit.deleteCount, 0)
+        }
+        ic.commitText(edit.insertedText, 1)
+        editHistory.recordEdit(
+            deletedText = edit.deletedText,
+            insertedText = edit.insertedText,
+            isSensitiveField = isSensitiveField,
+        )
         syncHistoryFlags()
 
         if (!item.isEmoji) {
@@ -461,7 +474,11 @@ class HydraInputMethodService :
                 learningEnabled = latestConfig.learnTypedWordsEnabled,
             )
         }
-        val afterBefore = if (isSensitiveField) "" else (before.dropLast(composing.length) + insertion).takeLast(64)
+        val afterBefore = if (isSensitiveField) {
+            ""
+        } else {
+            (before.dropLast(edit.deleteCount) + edit.insertedText).takeLast(64)
+        }
         refreshContextAndSuggestions(debounceMs = 0L, knownBeforeCursor = afterBefore)
     }
 
@@ -893,6 +910,46 @@ class HydraInputMethodService :
             val endsWithSpace = beforeCursor.last() == ' '
             val lastNonSpace = trimmedEnd.last()
             return (endsWithSpace && lastNonSpace in setOf('.', '!', '?')) || lastNonSpace == '\n'
+        }
+
+        data class SuggestionTapEdit(
+            val deleteCount: Int,
+            val deletedText: String,
+            val insertedText: String,
+        )
+
+        fun resolveSuggestionTapEdit(
+            beforeCursor: String,
+            item: SuggestionItem,
+            exactEmojiForComposing: String?,
+        ): SuggestionTapEdit {
+            val composing = extractTrailingWord(beforeCursor)
+            if (item.isEmoji) {
+                val shouldReplace = item.replacesComposingWord &&
+                    composing.isNotEmpty() &&
+                    beforeCursor.endsWith(composing) &&
+                    exactEmojiForComposing == item.text
+                return if (shouldReplace) {
+                    SuggestionTapEdit(
+                        deleteCount = composing.length,
+                        deletedText = composing,
+                        insertedText = "${item.text} ",
+                    )
+                } else {
+                    val needsLeadingSpace = beforeCursor.isNotEmpty() && !beforeCursor.last().isWhitespace()
+                    val insertion = if (needsLeadingSpace) " ${item.text} " else "${item.text} "
+                    SuggestionTapEdit(
+                        deleteCount = 0,
+                        deletedText = "",
+                        insertedText = insertion,
+                    )
+                }
+            }
+            return SuggestionTapEdit(
+                deleteCount = composing.length,
+                deletedText = composing,
+                insertedText = "${item.text} ",
+            )
         }
 
         fun extractTrailingWord(beforeCursor: String): String {

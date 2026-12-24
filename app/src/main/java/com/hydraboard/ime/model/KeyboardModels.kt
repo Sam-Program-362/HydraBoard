@@ -40,6 +40,7 @@ data class SuggestionItem(
     val isEmoji: Boolean = false,
     val isShortcutExpansion: Boolean = false,
     val isLiteral: Boolean = false,
+    val replacesComposingWord: Boolean = false,
 )
 
 data class KeySpec(
