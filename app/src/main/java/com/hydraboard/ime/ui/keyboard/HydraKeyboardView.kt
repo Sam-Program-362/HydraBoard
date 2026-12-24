@@ -32,6 +32,8 @@ import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Dialpad
 import androidx.compose.material.icons.rounded.Height
 import androidx.compose.material.icons.rounded.Mic
@@ -83,6 +85,12 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import com.hydraboard.ime.clipboard.ClipboardInputMode
+import com.hydraboard.ime.clipboard.ClipboardRepository
+import com.hydraboard.ime.clipboard.ClipboardSnapshot
+import com.hydraboard.ime.clipboard.ClipboardTab
+import com.hydraboard.ime.clipboard.PinnedClip
+import com.hydraboard.ime.clipboard.RecentClip
 import com.hydraboard.ime.layout.LayoutRegistry
 import com.hydraboard.ime.model.HydraThemeMode
 import com.hydraboard.ime.model.KeySpec
@@ -96,6 +104,9 @@ import com.hydraboard.ime.shift.ShiftModeController
 import com.hydraboard.ime.shift.ShiftModeOption
 import com.hydraboard.ime.shift.ShiftModeRegistry
 import com.hydraboard.ime.shift.ShiftState
+import com.hydraboard.ime.ui.clipboard.ClipboardInlineInputBar
+import com.hydraboard.ime.ui.clipboard.ClipboardPanelCallbacks
+import com.hydraboard.ime.ui.clipboard.HydraClipboardPanel
 import com.hydraboard.ime.ui.editing.HydraTextEditingPanel
 import com.hydraboard.ime.ui.editing.TextEditingCallbacks
 import com.hydraboard.ime.ui.theme.HydraKeyboardColors
@@ -126,7 +137,13 @@ data class HydraKeyboardCallbacks(
     val onUndo: () -> Unit = {},
     val onRedo: () -> Unit = {},
     val onOpenTextEditing: () -> Unit = {},
+    val onOpenClipboard: () -> Unit = {},
     val onOpenToolsDrawer: () -> Unit = {},
+    val onQuickPasteRecentClip: (RecentClip) -> Unit = {},
+    val onDismissQuickPasteChip: () -> Unit = {},
+    val onPastePinnedFromSearch: (PinnedClip) -> Unit = {},
+    val onConfirmClipboardInput: () -> Unit = {},
+    val onCancelClipboardInput: () -> Unit = {},
     val onCloseOverlay: () -> Unit = {},
     val onOpenResizeOverlay: () -> Unit = {},
     val onUpdateConfig: ((KeyboardGeometryConfig) -> KeyboardGeometryConfig) -> Unit = {},
@@ -181,6 +198,14 @@ fun HydraKeyboardSurface(
     canRedo: Boolean = false,
     showQuickUndoPill: Boolean = false,
     textEditingCallbacks: TextEditingCallbacks? = null,
+    clipboardSnapshot: ClipboardSnapshot = ClipboardSnapshot(),
+    clipboardTab: ClipboardTab = ClipboardTab.RECENT,
+    clipboardSearchQuery: String = "",
+    clipboardStorageError: String? = null,
+    clipboardCallbacks: ClipboardPanelCallbacks? = null,
+    clipboardInputMode: ClipboardInputMode = ClipboardInputMode.None,
+    clipboardInputBuffer: String = "",
+    quickPasteClip: RecentClip? = null,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalHydraKeyboardColors.current
@@ -199,15 +224,32 @@ fun HydraKeyboardSurface(
         return
     }
 
+    if (surfaceMode == KeyboardSurfaceMode.CLIPBOARD && clipboardCallbacks != null) {
+        HydraClipboardPanel(
+            config = config,
+            colors = colors,
+            snapshot = clipboardSnapshot,
+            activeTab = clipboardTab,
+            searchQuery = clipboardSearchQuery,
+            storageErrorMessage = clipboardStorageError,
+            callbacks = clipboardCallbacks,
+            modifier = modifier,
+        )
+        return
+    }
+
     if (surfaceMode == KeyboardSurfaceMode.TOOLS_DRAWER) {
         HydraToolsDrawerPanel(
             config = config,
             colors = colors,
             canUndo = canUndo,
             canRedo = canRedo,
+            recentClipCount = clipboardSnapshot.recent.size,
+            pinnedClipCount = clipboardSnapshot.pinned.size,
             onBack = callbacks.onCloseOverlay,
             onUndo = callbacks.onUndo,
             onRedo = callbacks.onRedo,
+            onOpenClipboard = callbacks.onOpenClipboard,
             onOpenTextEditing = callbacks.onOpenTextEditing,
             onOpenResize = callbacks.onOpenResizeOverlay,
             onToggleNumberRow = {
@@ -261,8 +303,9 @@ fun HydraKeyboardSurface(
     val rowHeightPx = with(density) { config.keyRowHeightDp.dp.toPx() }
     val hGapPx = with(density) { config.horizontalKeyGapDp.dp.toPx() }
     val vGapPx = with(density) { config.verticalKeyGapDp.dp.toPx() }
-    val topStripHeightPx = with(density) { 42.dp.toPx() }
-    val gridTopOffsetPx = topStripHeightPx + vGapPx
+    val defaultTopStripHeightPx = with(density) { 42.dp.toPx() }
+    var measuredTopStripHeightPx by remember { mutableFloatStateOf(defaultTopStripHeightPx) }
+    val gridTopOffsetPx = measuredTopStripHeightPx + vGapPx
     val latestGridTopOffsetPx by rememberUpdatedState(gridTopOffsetPx)
     val spaceGlideStepPx = with(density) { 11.dp.toPx() }
     val backspaceSwipeStepPx = with(density) { 24.dp.toPx() }
@@ -313,16 +356,45 @@ fun HydraKeyboardSurface(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(config.verticalKeyGapDp.dp),
         ) {
-            HydraTopStrip(
-                suggestions = suggestions,
-                colors = colors,
-                hapticEnabled = config.hapticEnabled,
-                showQuickUndo = showQuickUndoPill && canUndo,
-                onMenuTap = callbacks.onOpenToolsDrawer,
-                onQuickUndoTap = callbacks.onQuickUndoTap,
-                onVoiceTap = callbacks.onVoiceTap,
-                onSuggestionTap = callbacks.onSuggestionTap,
-            )
+            if (clipboardInputMode != ClipboardInputMode.None) {
+                val searchMatches = remember(clipboardSnapshot.pinned, clipboardSnapshot.folders, clipboardInputBuffer, clipboardInputMode) {
+                    if (clipboardInputMode == ClipboardInputMode.SearchPins) {
+                        ClipboardRepository.searchPinned(
+                            pinned = clipboardSnapshot.pinned,
+                            folders = clipboardSnapshot.folders,
+                            query = clipboardInputBuffer,
+                        )
+                    } else {
+                        emptyList()
+                    }
+                }
+                ClipboardInlineInputBar(
+                    mode = clipboardInputMode,
+                    inputBuffer = clipboardInputBuffer,
+                    searchResults = searchMatches,
+                    colors = colors,
+                    hapticEnabled = config.hapticEnabled,
+                    onPastePinnedFromSearch = callbacks.onPastePinnedFromSearch,
+                    onConfirm = callbacks.onConfirmClipboardInput,
+                    onCancel = callbacks.onCancelClipboardInput,
+                    modifier = Modifier.onSizeChanged { measuredTopStripHeightPx = it.height.toFloat() },
+                )
+            } else {
+                HydraTopStrip(
+                    suggestions = suggestions,
+                    colors = colors,
+                    hapticEnabled = config.hapticEnabled,
+                    showQuickUndo = showQuickUndoPill && canUndo,
+                    quickPasteClip = quickPasteClip,
+                    onMenuTap = callbacks.onOpenToolsDrawer,
+                    onQuickUndoTap = callbacks.onQuickUndoTap,
+                    onQuickPasteTap = callbacks.onQuickPasteRecentClip,
+                    onDismissQuickPaste = callbacks.onDismissQuickPasteChip,
+                    onVoiceTap = callbacks.onVoiceTap,
+                    onSuggestionTap = callbacks.onSuggestionTap,
+                    modifier = Modifier.onSizeChanged { measuredTopStripHeightPx = it.height.toFloat() },
+                )
+            }
 
             // Unified multi-touch key grid with zero-gap Voronoi hit-testing & two-thumb rollover
             Column(
@@ -749,10 +821,14 @@ private fun HydraTopStrip(
     colors: HydraKeyboardColors,
     hapticEnabled: Boolean,
     showQuickUndo: Boolean,
+    quickPasteClip: RecentClip?,
     onMenuTap: () -> Unit,
     onQuickUndoTap: () -> Unit,
+    onQuickPasteTap: (RecentClip) -> Unit,
+    onDismissQuickPaste: () -> Unit,
     onVoiceTap: () -> Unit,
     onSuggestionTap: (SuggestionItem) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val view = LocalView.current
     fun triggerTapHaptic() {
@@ -762,7 +838,7 @@ private fun HydraTopStrip(
     }
 
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .height(42.dp)
             .padding(horizontal = 2.dp),
@@ -830,6 +906,66 @@ private fun HydraTopStrip(
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
+                }
+            }
+        } else if (quickPasteClip != null) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Surface(
+                    onClick = {
+                        triggerTapHaptic()
+                        onQuickPasteTap(quickPasteClip)
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                    color = colors.modifierKeySurface,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(32.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ContentPaste,
+                            contentDescription = "Paste copied text",
+                            tint = colors.accentPillSurface,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Text(
+                            text = ClipboardRepository.buildPreview(quickPasteClip.text),
+                            color = colors.keyLabel,
+                            fontSize = 12.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(colors.modifierKeySurface)
+                        .clickable {
+                            triggerTapHaptic()
+                            onDismissQuickPaste()
+                        }
+                        .semantics { contentDescription = "Dismiss clipboard chip" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = null,
+                        tint = colors.keyHint,
+                        modifier = Modifier.size(14.dp),
+                    )
                 }
             }
         } else {
@@ -913,9 +1049,12 @@ fun HydraToolsDrawerPanel(
     colors: HydraKeyboardColors,
     canUndo: Boolean = false,
     canRedo: Boolean = false,
+    recentClipCount: Int = 0,
+    pinnedClipCount: Int = 0,
     onBack: () -> Unit,
     onUndo: () -> Unit = {},
     onRedo: () -> Unit = {},
+    onOpenClipboard: () -> Unit = {},
     onOpenTextEditing: () -> Unit,
     onOpenResize: () -> Unit,
     onToggleNumberRow: () -> Unit,
@@ -1007,6 +1146,25 @@ fun HydraToolsDrawerPanel(
                         onRedo()
                     },
                 )
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(colors.modifierKeySurface)
+                        .clickable {
+                            triggerTapHaptic()
+                            onOpenSettings()
+                        }
+                        .semantics { contentDescription = "Open settings" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Settings,
+                        contentDescription = null,
+                        tint = colors.keyLabel,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
         }
 
@@ -1016,12 +1174,25 @@ fun HydraToolsDrawerPanel(
                 .height(bodyHeight),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            // Row 1: Primary power-user panels (Clipboard + Text editing)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f),
+                    .weight(1.05f),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                ToolTile(
+                    icon = Icons.Rounded.ContentPaste,
+                    title = "Clipboard",
+                    subtitle = "$recentClipCount recent · $pinnedClipCount pinned",
+                    active = false,
+                    colors = colors,
+                    onClick = {
+                        triggerTapHaptic()
+                        onOpenClipboard()
+                    },
+                    modifier = Modifier.weight(1f).fillMaxSize(),
+                )
                 ToolTile(
                     icon = Icons.Rounded.TextFields,
                     title = "Text editing",
@@ -1034,6 +1205,14 @@ fun HydraToolsDrawerPanel(
                     },
                     modifier = Modifier.weight(1f).fillMaxSize(),
                 )
+            }
+            // Row 2: Quick customization toggles
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(0.95f),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 ToolTile(
                     icon = Icons.Rounded.Height,
                     title = "Resize",
@@ -1058,16 +1237,9 @@ fun HydraToolsDrawerPanel(
                     },
                     modifier = Modifier.weight(1f).fillMaxSize(),
                 )
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
                 ToolTile(
                     icon = Icons.Rounded.Dialpad,
-                    title = "Number row",
+                    title = "Num row",
                     subtitle = if (config.showNumberRow) "On" else "Off",
                     active = config.showNumberRow,
                     colors = colors,
@@ -1079,25 +1251,13 @@ fun HydraToolsDrawerPanel(
                 )
                 ToolTile(
                     icon = Icons.Rounded.TouchApp,
-                    title = "Key popup",
+                    title = "Popup",
                     subtitle = if (config.showKeyPopup) "On" else "Off",
                     active = config.showKeyPopup,
                     colors = colors,
                     onClick = {
                         triggerTapHaptic()
                         onToggleKeyPopup()
-                    },
-                    modifier = Modifier.weight(1f).fillMaxSize(),
-                )
-                ToolTile(
-                    icon = Icons.Rounded.Settings,
-                    title = "Settings",
-                    subtitle = "All options",
-                    active = false,
-                    colors = colors,
-                    onClick = {
-                        triggerTapHaptic()
-                        onOpenSettings()
                     },
                     modifier = Modifier.weight(1f).fillMaxSize(),
                 )

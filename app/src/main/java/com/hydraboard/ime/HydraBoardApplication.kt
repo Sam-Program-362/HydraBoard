@@ -1,6 +1,9 @@
 package com.hydraboard.ime
 
 import android.app.Application
+import android.content.ClipboardManager
+import android.content.Context
+import com.hydraboard.ime.clipboard.ClipboardRepository
 import com.hydraboard.ime.data.CustomDictionaryRepository
 import com.hydraboard.ime.data.SettingsRepository
 import com.hydraboard.ime.dictionary.DictionaryEngine
@@ -17,10 +20,16 @@ import kotlinx.coroutines.launch
 class HydraBoardApplication : Application() {
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    @Volatile
+    private var clipboardCaptureEnabled: Boolean = true
+
     lateinit var settingsRepository: SettingsRepository
         private set
 
     lateinit var customDictionaryRepository: CustomDictionaryRepository
+        private set
+
+    lateinit var clipboardRepository: ClipboardRepository
         private set
 
     lateinit var layoutRegistry: LayoutRegistry
@@ -38,10 +47,16 @@ class HydraBoardApplication : Application() {
     lateinit var suggestionController: SuggestionStripController
         private set
 
+    private val clipboardListener = ClipboardManager.OnPrimaryClipChangedListener {
+        if (!clipboardCaptureEnabled) return@OnPrimaryClipChangedListener
+        captureSystemPrimaryClip()
+    }
+
     override fun onCreate() {
         super.onCreate()
         settingsRepository = SettingsRepository(this)
         customDictionaryRepository = CustomDictionaryRepository(this)
+        clipboardRepository = ClipboardRepository(this)
         layoutRegistry = LayoutRegistry.withBuiltInDefaults()
         shiftModeRegistry = ShiftModeRegistry.withBuiltInDefaults()
         dictionaryEngine = DictionaryEngine()
@@ -57,6 +72,35 @@ class HydraBoardApplication : Application() {
             customDictionaryRepository.entriesFlow.collectLatest { entries ->
                 dictionaryEngine.updateCustomEntries(entries)
             }
+        }
+        // Track clipboard capture toggle and load initial clipboard snapshot
+        appScope.launch {
+            clipboardRepository.refresh()
+        }
+        appScope.launch {
+            settingsRepository.configFlow.collectLatest { cfg ->
+                clipboardCaptureEnabled = cfg.clipboardCaptureEnabled
+            }
+        }
+
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        cm?.addPrimaryClipChangedListener(clipboardListener)
+    }
+
+    fun captureSystemPrimaryClip() {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+        val desc = cm.primaryClipDescription
+        if (ClipboardRepository.isSensitiveClip(desc)) return
+        val text = try {
+            val clip = cm.primaryClip ?: return
+            if (clip.itemCount <= 0) return
+            clip.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+        } catch (_: Throwable) {
+            return
+        }
+        if (text.isBlank()) return
+        appScope.launch {
+            clipboardRepository.captureRecent(rawText = text, isSensitive = false)
         }
     }
 }

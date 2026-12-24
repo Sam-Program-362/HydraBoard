@@ -25,6 +25,7 @@ enum class KeyboardSurfaceMode {
     TEXT_EDITING,
     TOOLS_DRAWER,
     RESIZE_OVERLAY,
+    CLIPBOARD,
 }
 
 enum class HydraThemeMode(val label: String) {
@@ -107,6 +108,7 @@ data class KeyboardGeometryConfig(
     val suggestionSlotCount: Int = DEFAULT_SUGGESTION_SLOTS,
     val emojiSuggestionEnabled: Boolean = true,
     val learnTypedWordsEnabled: Boolean = true,
+    val clipboardCaptureEnabled: Boolean = true,
 ) {
     fun sanitized(): KeyboardGeometryConfig = copy(
         keyRowHeightDp = keyRowHeightDp.finiteOrDefault(DEFAULT_ROW_HEIGHT_DP)

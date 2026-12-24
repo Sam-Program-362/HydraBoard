@@ -39,6 +39,7 @@ class SettingsRepository(private val context: Context) {
         val SUGGESTION_SLOT_COUNT = intPreferencesKey("suggestion_slot_count")
         val EMOJI_SUGGESTION_ENABLED = booleanPreferencesKey("emoji_suggestion_enabled")
         val LEARN_TYPED_WORDS_ENABLED = booleanPreferencesKey("learn_typed_words_enabled")
+        val CLIPBOARD_CAPTURE_ENABLED = booleanPreferencesKey("clipboard_capture_enabled")
     }
 
     val configFlow: Flow<KeyboardGeometryConfig> = context.hydraDataStore.data.map { prefs ->
@@ -66,6 +67,7 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.SUGGESTION_SLOT_COUNT] = updated.suggestionSlotCount
             prefs[Keys.EMOJI_SUGGESTION_ENABLED] = updated.emojiSuggestionEnabled
             prefs[Keys.LEARN_TYPED_WORDS_ENABLED] = updated.learnTypedWordsEnabled
+            prefs[Keys.CLIPBOARD_CAPTURE_ENABLED] = updated.clipboardCaptureEnabled
         }
     }
 
@@ -92,6 +94,7 @@ class SettingsRepository(private val context: Context) {
                 ?: KeyboardGeometryConfig.DEFAULT_SUGGESTION_SLOTS,
             emojiSuggestionEnabled = prefs[Keys.EMOJI_SUGGESTION_ENABLED] ?: true,
             learnTypedWordsEnabled = prefs[Keys.LEARN_TYPED_WORDS_ENABLED] ?: true,
+            clipboardCaptureEnabled = prefs[Keys.CLIPBOARD_CAPTURE_ENABLED] ?: true,
         ).sanitized()
     }
 }

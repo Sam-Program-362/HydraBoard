@@ -342,6 +342,12 @@ fun HydraSettingsScreen(
                     checked = config.learnTypedWordsEnabled,
                     onCheckedChange = { c -> onUpdateConfig { it.copy(learnTypedWordsEnabled = c) } },
                 )
+                SettingsToggleRow(
+                    title = "Save recent clipboard copies",
+                    subtitle = "Recent: max 6 items, 24h auto-clear · Pinned: unlimited (>256 KB file-backed)",
+                    checked = config.clipboardCaptureEnabled,
+                    onCheckedChange = { c -> onUpdateConfig { it.copy(clipboardCaptureEnabled = c) } },
+                )
             }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
