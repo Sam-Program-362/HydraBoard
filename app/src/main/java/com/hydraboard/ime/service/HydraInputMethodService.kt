@@ -1,5 +1,7 @@
 package com.hydraboard.ime.service
 
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.inputmethodservice.InputMethodService
 import android.os.SystemClock
@@ -27,6 +29,14 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.hydraboard.ime.HydraBoardApplication
+import com.hydraboard.ime.clipboard.ClipboardInputMode
+import com.hydraboard.ime.clipboard.ClipboardPolicy
+import com.hydraboard.ime.clipboard.ClipboardRepository
+import com.hydraboard.ime.clipboard.ClipboardSnapshot
+import com.hydraboard.ime.clipboard.ClipboardStorageResult
+import com.hydraboard.ime.clipboard.ClipboardTab
+import com.hydraboard.ime.clipboard.PinnedClip
+import com.hydraboard.ime.clipboard.RecentClip
 import com.hydraboard.ime.editing.EditHistoryStack
 import com.hydraboard.ime.model.KeyboardGeometryConfig
 import com.hydraboard.ime.model.KeyboardPageId
@@ -35,6 +45,7 @@ import com.hydraboard.ime.model.SuggestionItem
 import com.hydraboard.ime.shift.ShiftModeController
 import com.hydraboard.ime.shift.ShiftModeRegistry
 import com.hydraboard.ime.shift.ShiftState
+import com.hydraboard.ime.ui.clipboard.ClipboardPanelCallbacks
 import com.hydraboard.ime.ui.editing.CursorDirection
 import com.hydraboard.ime.ui.editing.TextEditingCallbacks
 import com.hydraboard.ime.ui.keyboard.HydraKeyboardCallbacks
@@ -97,6 +108,14 @@ class HydraInputMethodService :
     private var backspaceSwipeSnapshotBefore: String = ""
     private var isApplyingBackspacePreview: Boolean = false
 
+    // Phase 3 Split Recent vs. Pinned Clipboard UI state
+    private var clipboardTab by mutableStateOf(ClipboardTab.RECENT)
+    private var clipboardSearchQuery by mutableStateOf("")
+    private var clipboardStorageError by mutableStateOf<String?>(null)
+    private var clipboardInputMode by mutableStateOf<ClipboardInputMode>(ClipboardInputMode.None)
+    private var clipboardInputBuffer by mutableStateOf("")
+    private var dismissedQuickPasteClipId by mutableStateOf<String?>(null)
+
     override fun onCreate() {
         super.onCreate()
         savedStateRegistryController.performAttach()
@@ -128,6 +147,22 @@ class HydraInputMethodService :
                 latestConfig = config
                 val availableShiftModes by app.shiftModeRegistry.modesFlow.collectAsState()
                 val activePackId by app.layoutRegistry.activePackIdFlow.collectAsState()
+                val clipboardSnapshot by app.clipboardRepository.snapshot.collectAsState()
+
+                val latestRecent = clipboardSnapshot.recent.firstOrNull()
+                val quickPasteClip = if (
+                    !isSensitiveField &&
+                    !isNoLearningField &&
+                    config.clipboardCaptureEnabled &&
+                    latestRecent != null &&
+                    latestRecent.id != dismissedQuickPasteClipId &&
+                    (System.currentTimeMillis() - latestRecent.createdAtMs) in 0..ClipboardPolicy.QUICK_PASTE_CHIP_TTL_MS &&
+                    extractTrailingWord(precedingText.toString()).isEmpty()
+                ) {
+                    latestRecent
+                } else {
+                    null
+                }
 
                 HydraBoardTheme(themeMode = config.themeMode) {
                     HydraKeyboardSurface(
@@ -146,6 +181,13 @@ class HydraInputMethodService :
                         canUndo = canUndo,
                         canRedo = canRedo,
                         showQuickUndoPill = showQuickUndoPill,
+                        clipboardSnapshot = clipboardSnapshot,
+                        clipboardTab = clipboardTab,
+                        clipboardSearchQuery = clipboardSearchQuery,
+                        clipboardStorageError = clipboardStorageError,
+                        clipboardInputMode = clipboardInputMode,
+                        clipboardInputBuffer = clipboardInputBuffer,
+                        quickPasteClip = quickPasteClip,
                         callbacks = HydraKeyboardCallbacks(
                             onCommitText = ::handleCommitText,
                             onBackspace = ::handleBackspace,
@@ -177,10 +219,35 @@ class HydraInputMethodService :
                             onUndo = ::handlePanelUndo,
                             onRedo = ::handlePanelRedo,
                             onOpenTextEditing = {
+                                clipboardInputMode = ClipboardInputMode.None
+                                clipboardInputBuffer = ""
                                 surfaceMode = KeyboardSurfaceMode.TEXT_EDITING
                                 isSelectionMode = false
                                 refreshSelectionState()
                             },
+                            onOpenClipboard = {
+                                clipboardInputMode = ClipboardInputMode.None
+                                clipboardInputBuffer = ""
+                                clipboardStorageError = null
+                                surfaceMode = KeyboardSurfaceMode.CLIPBOARD
+                                serviceScope.launch {
+                                    app.clipboardRepository.refresh()
+                                }
+                            },
+                            onQuickPasteRecentClip = { clip ->
+                                dismissedQuickPasteClipId = clip.id
+                                commitPastedText(clip.text)
+                            },
+                            onDismissQuickPasteChip = {
+                                dismissedQuickPasteClipId = latestRecent?.id
+                            },
+                            onPastePinnedFromSearch = { pin ->
+                                clipboardInputMode = ClipboardInputMode.None
+                                clipboardInputBuffer = ""
+                                handlePastePinnedClip(pin)
+                            },
+                            onConfirmClipboardInput = ::confirmClipboardInput,
+                            onCancelClipboardInput = ::cancelClipboardInput,
                             onOpenToolsDrawer = {
                                 surfaceMode = if (surfaceMode == KeyboardSurfaceMode.TOOLS_DRAWER) {
                                     KeyboardSurfaceMode.KEYBOARD
@@ -232,6 +299,98 @@ class HydraInputMethodService :
                             onUndo = ::handlePanelUndo,
                             onRedo = ::handlePanelRedo,
                         ),
+                        clipboardCallbacks = ClipboardPanelCallbacks(
+                            onBack = {
+                                clipboardStorageError = null
+                                surfaceMode = KeyboardSurfaceMode.KEYBOARD
+                            },
+                            onSelectTab = { tab ->
+                                clipboardTab = tab
+                                clipboardStorageError = null
+                            },
+                            onPasteRecent = { clip ->
+                                dismissedQuickPasteClipId = clip.id
+                                commitPastedText(clip.text)
+                            },
+                            onPinRecent = { clip ->
+                                serviceScope.launch {
+                                    when (val res = app.clipboardRepository.pinFromRecent(clip.id)) {
+                                        is ClipboardStorageResult.Success -> clipboardStorageError = null
+                                        is ClipboardStorageResult.StorageFull -> clipboardStorageError = res.message
+                                        is ClipboardStorageResult.IoFailure -> clipboardStorageError = res.message
+                                        is ClipboardStorageResult.InvalidInput -> clipboardStorageError = res.message
+                                    }
+                                }
+                            },
+                            onDeleteRecent = { clip ->
+                                serviceScope.launch {
+                                    app.clipboardRepository.deleteRecent(clip.id)
+                                }
+                            },
+                            onClearAllRecent = {
+                                serviceScope.launch {
+                                    app.clipboardRepository.clearAllRecent()
+                                }
+                            },
+                            onPinCurrentSystemClipboard = ::handlePinCurrentSystemClipboard,
+                            onPastePinned = ::handlePastePinnedClip,
+                            onStartEditPinTitle = { pin ->
+                                clipboardStorageError = null
+                                clipboardInputMode = ClipboardInputMode.EditPinTitle(pin.id)
+                                clipboardInputBuffer = pin.title
+                                surfaceMode = KeyboardSurfaceMode.KEYBOARD
+                                activePage = KeyboardPageId.QWERTY
+                            },
+                            onMovePinToFolder = { pinId, folderId ->
+                                serviceScope.launch {
+                                    app.clipboardRepository.movePinToFolder(pinId, folderId)
+                                }
+                            },
+                            onDeletePin = { pin ->
+                                serviceScope.launch {
+                                    app.clipboardRepository.deletePin(pin.id)
+                                }
+                            },
+                            onStartSearchPins = {
+                                clipboardStorageError = null
+                                clipboardInputMode = ClipboardInputMode.SearchPins
+                                clipboardInputBuffer = clipboardSearchQuery
+                                surfaceMode = KeyboardSurfaceMode.KEYBOARD
+                                activePage = KeyboardPageId.QWERTY
+                            },
+                            onClearSearch = {
+                                clipboardSearchQuery = ""
+                            },
+                            onStartCreateFolder = {
+                                clipboardStorageError = null
+                                clipboardInputMode = ClipboardInputMode.CreateFolder
+                                clipboardInputBuffer = ""
+                                surfaceMode = KeyboardSurfaceMode.KEYBOARD
+                                activePage = KeyboardPageId.QWERTY
+                            },
+                            onStartRenameFolder = { folder ->
+                                clipboardStorageError = null
+                                clipboardInputMode = ClipboardInputMode.RenameFolder(folder.id)
+                                clipboardInputBuffer = folder.name
+                                surfaceMode = KeyboardSurfaceMode.KEYBOARD
+                                activePage = KeyboardPageId.QWERTY
+                            },
+                            onDeleteFolder = { folder ->
+                                serviceScope.launch {
+                                    app.clipboardRepository.deleteFolder(folder.id)
+                                }
+                            },
+                            onToggleCaptureEnabled = {
+                                serviceScope.launch {
+                                    app.settingsRepository.updateConfig {
+                                        it.copy(clipboardCaptureEnabled = !it.clipboardCaptureEnabled)
+                                    }
+                                }
+                            },
+                            onDismissStorageError = {
+                                clipboardStorageError = null
+                            },
+                        ),
                     )
                 }
             }
@@ -245,6 +404,16 @@ class HydraInputMethodService :
         surfaceMode = KeyboardSurfaceMode.KEYBOARD
         isSelectionMode = false
         showQuickUndoPill = false
+        clipboardInputMode = ClipboardInputMode.None
+        clipboardInputBuffer = ""
+        clipboardStorageError = null
+        val app = application as HydraBoardApplication
+        if (!isSensitiveField && !isNoLearningField && latestConfig.clipboardCaptureEnabled) {
+            app.captureSystemPrimaryClip()
+        }
+        serviceScope.launch {
+            app.clipboardRepository.refresh()
+        }
         lastSpaceTapMs = Long.MIN_VALUE
         currentTokenManuallyEdited = false
         resetBackspaceSwipeAnchor()
@@ -321,6 +490,9 @@ class HydraInputMethodService :
         isNoLearningField = false
         showQuickUndoPill = false
         currentTokenManuallyEdited = false
+        clipboardInputMode = ClipboardInputMode.None
+        clipboardInputBuffer = ""
+        clipboardStorageError = null
         editHistory.clear()
         runCatching { (application as? HydraBoardApplication)?.autocorrectEngine?.clearSession() }
         serviceScope.cancel()
@@ -335,6 +507,16 @@ class HydraInputMethodService :
     }
 
     private fun handleCommitText(rawText: String) {
+        if (clipboardInputMode != ClipboardInputMode.None) {
+            val transformed = shiftController.transformInput(rawText, clipboardInputBuffer.takeLast(4))
+            shiftState = shiftController.currentState()
+            val maxLen = when (clipboardInputMode) {
+                ClipboardInputMode.CreateFolder, is ClipboardInputMode.RenameFolder -> ClipboardPolicy.MAX_FOLDER_NAME_CHARS
+                else -> ClipboardPolicy.MAX_TITLE_CHARS
+            }
+            clipboardInputBuffer = ClipboardRepository.safeTakeCodeUnits(clipboardInputBuffer + transformed, maxLen)
+            return
+        }
         val ic = currentInputConnection ?: return
         val app = application as HydraBoardApplication
         val nowMs = SystemClock.uptimeMillis()
@@ -437,6 +619,7 @@ class HydraInputMethodService :
     }
 
     private fun handleSuggestionTap(item: SuggestionItem) {
+        if (clipboardInputMode != ClipboardInputMode.None) return
         val ic = currentInputConnection ?: return
         val app = application as HydraBoardApplication
         lastInternalEditUptimeMs = SystemClock.uptimeMillis()
@@ -483,6 +666,13 @@ class HydraInputMethodService :
     }
 
     private fun handleBackspace() {
+        if (clipboardInputMode != ClipboardInputMode.None) {
+            if (clipboardInputBuffer.isNotEmpty()) {
+                val len = lastGraphemeClusterLength(clipboardInputBuffer).coerceAtLeast(1)
+                clipboardInputBuffer = clipboardInputBuffer.dropLast(len)
+            }
+            return
+        }
         val ic = currentInputConnection ?: return
         lastInternalEditUptimeMs = SystemClock.uptimeMillis()
         lastSpaceTapMs = Long.MIN_VALUE
@@ -522,6 +712,7 @@ class HydraInputMethodService :
     }
 
     private fun handleSpacebarCursorMove(delta: Int) {
+        if (clipboardInputMode != ClipboardInputMode.None) return
         val ic = currentInputConnection ?: return
         lastInternalEditUptimeMs = SystemClock.uptimeMillis()
         lastSpaceTapMs = Long.MIN_VALUE
@@ -532,6 +723,10 @@ class HydraInputMethodService :
     }
 
     private fun handleBackspaceSwipePreview(wordCount: Int) {
+        if (clipboardInputMode != ClipboardInputMode.None) {
+            resetBackspaceSwipeAnchor()
+            return
+        }
         val ic = currentInputConnection ?: return
         if (isSensitiveField) return
 
@@ -569,6 +764,10 @@ class HydraInputMethodService :
     }
 
     private fun handleBackspaceSwipeDeleteWords(wordCount: Int) {
+        if (clipboardInputMode != ClipboardInputMode.None) {
+            resetBackspaceSwipeAnchor()
+            return
+        }
         val ic = currentInputConnection ?: return
         lastInternalEditUptimeMs = SystemClock.uptimeMillis()
         lastSpaceTapMs = Long.MIN_VALUE
@@ -695,6 +894,10 @@ class HydraInputMethodService :
     }
 
     private fun handleEnter() {
+        if (clipboardInputMode != ClipboardInputMode.None) {
+            confirmClipboardInput()
+            return
+        }
         val ic = currentInputConnection ?: return
         lastInternalEditUptimeMs = SystemClock.uptimeMillis()
         lastSpaceTapMs = Long.MIN_VALUE
@@ -712,6 +915,143 @@ class HydraInputMethodService :
             ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
         }
         refreshContextAndSuggestions(debounceMs = 0L)
+    }
+
+    private fun commitPastedText(text: String) {
+        if (text.isEmpty()) return
+        val ic = currentInputConnection ?: return
+        lastInternalEditUptimeMs = SystemClock.uptimeMillis()
+        lastSpaceTapMs = Long.MIN_VALUE
+        showQuickUndoPill = false
+        currentTokenManuallyEdited = false
+
+        val selected = if (isSensitiveField) "" else ic.getSelectedText(0)?.toString().orEmpty()
+        if (text.length <= PASTE_BINDER_CHUNK_CHARS) {
+            ic.commitText(text, 1)
+        } else {
+            // Chunk large file-backed payloads to stay safely under Android's ~1 MB Binder limit
+            ic.beginBatchEdit()
+            try {
+                var offset = 0
+                while (offset < text.length) {
+                    var end = (offset + PASTE_BINDER_CHUNK_CHARS).coerceAtMost(text.length)
+                    if (end < text.length && Character.isHighSurrogate(text[end - 1])) {
+                        end -= 1
+                    }
+                    if (end <= offset) end = (offset + 1).coerceAtMost(text.length)
+                    ic.commitText(text.substring(offset, end), 1)
+                    offset = end
+                }
+            } finally {
+                ic.endBatchEdit()
+            }
+        }
+        if (!isSensitiveField && text.length <= MAX_UNDO_PASTE_RECORD_CHARS) {
+            editHistory.recordEdit(deletedText = selected, insertedText = text, isSensitiveField = false)
+            syncHistoryFlags()
+        }
+        hasSelection = false
+        isSelectionMode = false
+        refreshContextAndSuggestions(debounceMs = 0L)
+    }
+
+    private fun handlePastePinnedClip(pin: PinnedClip) {
+        val app = application as HydraBoardApplication
+        serviceScope.launch {
+            when (val res = app.clipboardRepository.loadPinnedPayload(pin.id)) {
+                is ClipboardStorageResult.Success -> {
+                    clipboardStorageError = null
+                    commitPastedText(res.value)
+                }
+                is ClipboardStorageResult.StorageFull -> clipboardStorageError = res.message
+                is ClipboardStorageResult.IoFailure -> clipboardStorageError = res.message
+                is ClipboardStorageResult.InvalidInput -> clipboardStorageError = res.message
+            }
+        }
+    }
+
+    private fun handlePinCurrentSystemClipboard() {
+        val app = application as HydraBoardApplication
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        val desc = cm?.primaryClipDescription
+        if (ClipboardRepository.isSensitiveClip(desc)) {
+            clipboardStorageError = "Sensitive password clips cannot be pinned."
+            return
+        }
+        val clip = try {
+            cm?.primaryClip
+        } catch (_: SecurityException) {
+            null
+        }
+        val text = if (clip != null && clip.itemCount > 0) {
+            clip.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+        } else {
+            ""
+        }
+        if (text.isBlank()) {
+            clipboardStorageError = "System clipboard is empty."
+            return
+        }
+        serviceScope.launch {
+            when (val res = app.clipboardRepository.pinText(text)) {
+                is ClipboardStorageResult.Success -> {
+                    clipboardStorageError = null
+                    clipboardTab = ClipboardTab.PINNED
+                }
+                is ClipboardStorageResult.StorageFull -> clipboardStorageError = res.message
+                is ClipboardStorageResult.IoFailure -> clipboardStorageError = res.message
+                is ClipboardStorageResult.InvalidInput -> clipboardStorageError = res.message
+            }
+        }
+    }
+
+    private fun confirmClipboardInput() {
+        val app = application as HydraBoardApplication
+        val mode = clipboardInputMode
+        val buffer = clipboardInputBuffer
+        clipboardInputMode = ClipboardInputMode.None
+        clipboardInputBuffer = ""
+        when (mode) {
+            ClipboardInputMode.SearchPins -> {
+                clipboardSearchQuery = buffer.trim()
+                surfaceMode = KeyboardSurfaceMode.CLIPBOARD
+            }
+            is ClipboardInputMode.EditPinTitle -> {
+                surfaceMode = KeyboardSurfaceMode.CLIPBOARD
+                serviceScope.launch {
+                    app.clipboardRepository.updatePinTitle(mode.pinId, buffer)
+                }
+            }
+            ClipboardInputMode.CreateFolder -> {
+                clipboardTab = ClipboardTab.ORGANISED
+                surfaceMode = KeyboardSurfaceMode.CLIPBOARD
+                if (buffer.isNotBlank()) {
+                    serviceScope.launch {
+                        when (val res = app.clipboardRepository.createFolder(buffer)) {
+                            is ClipboardStorageResult.Success -> clipboardStorageError = null
+                            is ClipboardStorageResult.StorageFull -> clipboardStorageError = res.message
+                            is ClipboardStorageResult.IoFailure -> clipboardStorageError = res.message
+                            is ClipboardStorageResult.InvalidInput -> clipboardStorageError = res.message
+                        }
+                    }
+                }
+            }
+            is ClipboardInputMode.RenameFolder -> {
+                surfaceMode = KeyboardSurfaceMode.CLIPBOARD
+                if (buffer.isNotBlank()) {
+                    serviceScope.launch {
+                        app.clipboardRepository.renameFolder(mode.folderId, buffer)
+                    }
+                }
+            }
+            ClipboardInputMode.None -> Unit
+        }
+    }
+
+    private fun cancelClipboardInput() {
+        clipboardInputMode = ClipboardInputMode.None
+        clipboardInputBuffer = ""
+        surfaceMode = KeyboardSurfaceMode.CLIPBOARD
     }
 
     private fun applyAutoCapIfEligible(info: EditorInfo?, knownBeforeCursor: String? = null) {
@@ -802,6 +1142,8 @@ class HydraInputMethodService :
         private const val DOUBLE_SPACE_WINDOW_MS = 450L
         private const val TYPING_SUGGESTION_DEBOUNCE_MS = 18L
         private const val INTERNAL_EDIT_GRACE_MS = 120L
+        private const val MAX_UNDO_PASTE_RECORD_CHARS = 4096
+        private const val PASTE_BINDER_CHUNK_CHARS = 32_768
         private val WORD_BOUNDARY_TRIGGERS = setOf(' ', '.', ',', '!', '?', ';', ':')
         private val SENTENCE_END_PUNCTUATION = setOf(".", "!", "?")
 

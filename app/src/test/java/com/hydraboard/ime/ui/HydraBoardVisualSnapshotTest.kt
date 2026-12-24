@@ -3,7 +3,14 @@ package com.hydraboard.ime.ui
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.hydraboard.ime.clipboard.ClipboardInputMode
+import com.hydraboard.ime.clipboard.ClipboardSnapshot
+import com.hydraboard.ime.clipboard.ClipboardTab
+import com.hydraboard.ime.clipboard.PinFolder
+import com.hydraboard.ime.clipboard.PinnedClip
+import com.hydraboard.ime.clipboard.RecentClip
 import com.hydraboard.ime.layout.LayoutRegistry
+import com.hydraboard.ime.ui.clipboard.ClipboardPanelCallbacks
 import com.hydraboard.ime.model.HydraThemeMode
 import com.hydraboard.ime.model.KeyboardGeometryConfig
 import com.hydraboard.ime.model.KeyboardPageId
@@ -246,6 +253,7 @@ class HydraBoardVisualSnapshotTest {
                     surfaceMode = KeyboardSurfaceMode.TOOLS_DRAWER,
                     canUndo = true,
                     canRedo = false,
+                    clipboardSnapshot = sampleClipboardSnapshot,
                     callbacks = dummyCallbacks,
                 )
             }
@@ -286,5 +294,164 @@ class HydraBoardVisualSnapshotTest {
             }
         }
         composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/settings_home_soft_dark.png")
+    }
+
+    private val dummyClipboardCallbacks = ClipboardPanelCallbacks(
+        onBack = {},
+        onSelectTab = {},
+        onPasteRecent = {},
+        onPinRecent = {},
+        onDeleteRecent = {},
+        onClearAllRecent = {},
+        onPinCurrentSystemClipboard = {},
+        onPastePinned = {},
+        onStartEditPinTitle = {},
+        onMovePinToFolder = { _, _ -> },
+        onDeletePin = {},
+        onStartSearchPins = {},
+        onClearSearch = {},
+        onStartCreateFolder = {},
+        onStartRenameFolder = {},
+        onDeleteFolder = {},
+        onToggleCaptureEnabled = {},
+        onDismissStorageError = {},
+    )
+
+    private val sampleClipboardSnapshot = ClipboardSnapshot(
+        recent = listOf(
+            RecentClip("r1", "Meeting link: https://meet.example.com/hydra-sync", 1_700_000_000_000L, 48),
+            RecentClip("r2", "ORDER-94821-IND", 1_699_999_900_000L, 15),
+            RecentClip("r3", "Remember to review the Phase 3 clipboard specs before 5 PM", 1_699_999_800_000L, 56),
+            RecentClip("r4", "Durgapur, West Bengal 713201", 1_699_999_700_000L, 28),
+        ),
+        pinned = listOf(
+            PinnedClip(
+                id = "p1",
+                title = "Work Email",
+                preview = "sam.dev@example.org",
+                inlineText = "sam.dev@example.org",
+                blobFileName = null,
+                byteSize = 19,
+                folderId = "f1",
+                createdAtMs = 1_700_000_000_000L,
+            ),
+            PinnedClip(
+                id = "p2",
+                title = "Large Release Notes",
+                preview = "HydraBoard v0.3.0 changelog and full benchmark dump stored off-heap as a UTF-8 blob file...",
+                inlineText = null,
+                blobFileName = "p2.txt",
+                byteSize = 318 * 1024,
+                folderId = "f1",
+                createdAtMs = 1_699_999_500_000L,
+            ),
+            PinnedClip(
+                id = "p3",
+                title = "Shipping Address",
+                preview = "42 Park Avenue, City Centre, Durgapur 713216",
+                inlineText = "42 Park Avenue, City Centre, Durgapur 713216",
+                blobFileName = null,
+                byteSize = 44,
+                folderId = "f2",
+                createdAtMs = 1_699_999_000_000L,
+            ),
+        ),
+        folders = listOf(
+            PinFolder("f1", "Work", 1_699_990_000_000L, 0),
+            PinFolder("f2", "Addresses", 1_699_991_000_000L, 1),
+        ),
+    )
+
+    @Test
+    fun clipboardRecentSoftDark() {
+        val registry = LayoutRegistry.withBuiltInDefaults()
+        val modes = ShiftModeRegistry.withBuiltInDefaults().allModes()
+        composeRule.setContent {
+            HydraBoardTheme(themeMode = HydraThemeMode.SOFT_DARK) {
+                HydraKeyboardSurface(
+                    layoutRegistry = registry,
+                    activePage = KeyboardPageId.QWERTY,
+                    shiftState = ShiftState(),
+                    availableShiftModes = modes,
+                    config = KeyboardGeometryConfig(themeMode = HydraThemeMode.SOFT_DARK),
+                    surfaceMode = KeyboardSurfaceMode.CLIPBOARD,
+                    clipboardSnapshot = sampleClipboardSnapshot,
+                    clipboardTab = ClipboardTab.RECENT,
+                    callbacks = dummyCallbacks,
+                    clipboardCallbacks = dummyClipboardCallbacks,
+                )
+            }
+        }
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/clipboard_recent_soft_dark.png")
+    }
+
+    @Test
+    fun clipboardPinnedSoftDark() {
+        val registry = LayoutRegistry.withBuiltInDefaults()
+        val modes = ShiftModeRegistry.withBuiltInDefaults().allModes()
+        composeRule.setContent {
+            HydraBoardTheme(themeMode = HydraThemeMode.SOFT_DARK) {
+                HydraKeyboardSurface(
+                    layoutRegistry = registry,
+                    activePage = KeyboardPageId.QWERTY,
+                    shiftState = ShiftState(),
+                    availableShiftModes = modes,
+                    config = KeyboardGeometryConfig(themeMode = HydraThemeMode.SOFT_DARK),
+                    surfaceMode = KeyboardSurfaceMode.CLIPBOARD,
+                    clipboardSnapshot = sampleClipboardSnapshot,
+                    clipboardTab = ClipboardTab.PINNED,
+                    callbacks = dummyCallbacks,
+                    clipboardCallbacks = dummyClipboardCallbacks,
+                )
+            }
+        }
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/clipboard_pinned_soft_dark.png")
+    }
+
+    @Test
+    fun clipboardOrganisedSoftLight() {
+        val registry = LayoutRegistry.withBuiltInDefaults()
+        val modes = ShiftModeRegistry.withBuiltInDefaults().allModes()
+        composeRule.setContent {
+            HydraBoardTheme(themeMode = HydraThemeMode.SOFT_LIGHT) {
+                HydraKeyboardSurface(
+                    layoutRegistry = registry,
+                    activePage = KeyboardPageId.QWERTY,
+                    shiftState = ShiftState(),
+                    availableShiftModes = modes,
+                    config = KeyboardGeometryConfig(themeMode = HydraThemeMode.SOFT_LIGHT),
+                    surfaceMode = KeyboardSurfaceMode.CLIPBOARD,
+                    clipboardSnapshot = sampleClipboardSnapshot,
+                    clipboardTab = ClipboardTab.ORGANISED,
+                    callbacks = dummyCallbacks,
+                    clipboardCallbacks = dummyClipboardCallbacks,
+                )
+            }
+        }
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/clipboard_organised_soft_light.png")
+    }
+
+    @Test
+    fun clipboardInlineSearchDark() {
+        val registry = LayoutRegistry.withBuiltInDefaults()
+        val modes = ShiftModeRegistry.withBuiltInDefaults().allModes()
+        composeRule.setContent {
+            HydraBoardTheme(themeMode = HydraThemeMode.SOFT_DARK) {
+                HydraKeyboardSurface(
+                    layoutRegistry = registry,
+                    activePage = KeyboardPageId.QWERTY,
+                    shiftState = ShiftState(),
+                    availableShiftModes = modes,
+                    config = KeyboardGeometryConfig(themeMode = HydraThemeMode.SOFT_DARK),
+                    surfaceMode = KeyboardSurfaceMode.KEYBOARD,
+                    clipboardSnapshot = sampleClipboardSnapshot,
+                    clipboardInputMode = ClipboardInputMode.SearchPins,
+                    clipboardInputBuffer = "work",
+                    callbacks = dummyCallbacks,
+                    clipboardCallbacks = dummyClipboardCallbacks,
+                )
+            }
+        }
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/clipboard_inline_search_dark.png")
     }
 }
