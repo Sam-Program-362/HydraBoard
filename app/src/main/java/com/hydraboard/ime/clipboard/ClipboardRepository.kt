@@ -566,7 +566,7 @@ class ClipboardRepository(
     )
 
     private fun resolveBlobFile(fileName: String): File? {
-        if (fileName.isBlank() || fileName.contains('/') || fileName.contains('\') || fileName.contains("..")) {
+        if (fileName.isBlank() || fileName.contains('/') || fileName.contains('\\') || fileName.contains("..")) {
             return null
         }
         return try {
