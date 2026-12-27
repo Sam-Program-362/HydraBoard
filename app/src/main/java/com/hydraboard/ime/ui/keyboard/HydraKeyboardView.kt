@@ -26,24 +26,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Backspace
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardReturn
-import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
-import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
-import androidx.compose.material.icons.rounded.Dialpad
-import androidx.compose.material.icons.rounded.Height
 import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SentimentSatisfied
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SpaceBar
-import androidx.compose.material.icons.rounded.TextFields
-import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -58,7 +51,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -108,7 +100,10 @@ import com.hydraboard.ime.ui.clipboard.ClipboardInlineInputBar
 import com.hydraboard.ime.ui.clipboard.ClipboardPanelCallbacks
 import com.hydraboard.ime.ui.clipboard.HydraClipboardPanel
 import com.hydraboard.ime.ui.editing.HydraTextEditingPanel
+import com.hydraboard.ime.toolbar.ToolbarActionId
 import com.hydraboard.ime.ui.editing.TextEditingCallbacks
+import com.hydraboard.ime.ui.toolbar.HydraSwipeableToolbarRow
+import com.hydraboard.ime.ui.toolbar.HydraToolsGridPanel
 import com.hydraboard.ime.ui.theme.HydraKeyboardColors
 import com.hydraboard.ime.ui.theme.LocalHydraKeyboardColors
 import kotlinx.coroutines.Job
@@ -149,6 +144,7 @@ data class HydraKeyboardCallbacks(
     val onUpdateConfig: ((KeyboardGeometryConfig) -> KeyboardGeometryConfig) -> Unit = {},
     val onOpenSettings: () -> Unit = {},
     val onVoiceTap: () -> Unit = {},
+    val onToggleToolbarExpanded: () -> Unit = {},
 )
 
 private data class ActivePopupState(
@@ -206,6 +202,8 @@ fun HydraKeyboardSurface(
     clipboardInputMode: ClipboardInputMode = ClipboardInputMode.None,
     clipboardInputBuffer: String = "",
     quickPasteClip: RecentClip? = null,
+    toolbarExpanded: Boolean = false,
+    initialToolsEditMode: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalHydraKeyboardColors.current
@@ -238,32 +236,43 @@ fun HydraKeyboardSurface(
         return
     }
 
+    fun dispatchToolbarAction(action: ToolbarActionId) {
+        when (action) {
+            ToolbarActionId.CLIPBOARD -> callbacks.onOpenClipboard()
+            ToolbarActionId.TEXT_EDITING -> callbacks.onOpenTextEditing()
+            ToolbarActionId.UNDO -> callbacks.onUndo()
+            ToolbarActionId.REDO -> callbacks.onRedo()
+            ToolbarActionId.RESIZE -> callbacks.onOpenResizeOverlay()
+            ToolbarActionId.THEME -> {
+                val modes = HydraThemeMode.entries
+                val next = modes[(modes.indexOf(config.themeMode) + 1) % modes.size]
+                callbacks.onUpdateConfig { it.copy(themeMode = next) }
+            }
+            ToolbarActionId.NUMBER_ROW -> {
+                callbacks.onUpdateConfig { it.copy(showNumberRow = !it.showNumberRow) }
+            }
+            ToolbarActionId.KEY_POPUP -> {
+                callbacks.onUpdateConfig { it.copy(showKeyPopup = !it.showKeyPopup) }
+            }
+            ToolbarActionId.SETTINGS -> callbacks.onOpenSettings()
+            ToolbarActionId.VOICE -> callbacks.onVoiceTap()
+        }
+    }
+
     if (surfaceMode == KeyboardSurfaceMode.TOOLS_DRAWER) {
-        HydraToolsDrawerPanel(
+        HydraToolsGridPanel(
             config = config,
             colors = colors,
             canUndo = canUndo,
             canRedo = canRedo,
             recentClipCount = clipboardSnapshot.recent.size,
             pinnedClipCount = clipboardSnapshot.pinned.size,
+            initialEditMode = initialToolsEditMode,
             onBack = callbacks.onCloseOverlay,
-            onUndo = callbacks.onUndo,
-            onRedo = callbacks.onRedo,
-            onOpenClipboard = callbacks.onOpenClipboard,
-            onOpenTextEditing = callbacks.onOpenTextEditing,
-            onOpenResize = callbacks.onOpenResizeOverlay,
-            onToggleNumberRow = {
-                callbacks.onUpdateConfig { it.copy(showNumberRow = !it.showNumberRow) }
+            onActionTap = ::dispatchToolbarAction,
+            onReorderActions = { updated ->
+                callbacks.onUpdateConfig { it.copy(toolbarActionOrder = updated) }
             },
-            onToggleKeyPopup = {
-                callbacks.onUpdateConfig { it.copy(showKeyPopup = !it.showKeyPopup) }
-            },
-            onCycleTheme = {
-                val modes = HydraThemeMode.entries
-                val next = modes[(modes.indexOf(config.themeMode) + 1) % modes.size]
-                callbacks.onUpdateConfig { it.copy(themeMode = next) }
-            },
-            onOpenSettings = callbacks.onOpenSettings,
             modifier = modifier,
         )
         return
@@ -382,11 +391,16 @@ fun HydraKeyboardSurface(
             } else {
                 HydraTopStrip(
                     suggestions = suggestions,
+                    config = config,
                     colors = colors,
-                    hapticEnabled = config.hapticEnabled,
+                    canUndo = canUndo,
+                    canRedo = canRedo,
+                    toolbarExpanded = toolbarExpanded,
                     showQuickUndo = showQuickUndoPill && canUndo,
                     quickPasteClip = quickPasteClip,
                     onMenuTap = callbacks.onOpenToolsDrawer,
+                    onToggleToolbarExpanded = callbacks.onToggleToolbarExpanded,
+                    onToolbarActionTap = ::dispatchToolbarAction,
                     onQuickUndoTap = callbacks.onQuickUndoTap,
                     onQuickPasteTap = callbacks.onQuickPasteRecentClip,
                     onDismissQuickPaste = callbacks.onDismissQuickPasteChip,
@@ -818,11 +832,16 @@ private fun HydraKeyPopupOverlay(
 @Composable
 private fun HydraTopStrip(
     suggestions: List<SuggestionItem>,
+    config: KeyboardGeometryConfig,
     colors: HydraKeyboardColors,
-    hapticEnabled: Boolean,
+    canUndo: Boolean,
+    canRedo: Boolean,
+    toolbarExpanded: Boolean,
     showQuickUndo: Boolean,
     quickPasteClip: RecentClip?,
     onMenuTap: () -> Unit,
+    onToggleToolbarExpanded: () -> Unit,
+    onToolbarActionTap: (ToolbarActionId) -> Unit,
     onQuickUndoTap: () -> Unit,
     onQuickPasteTap: (RecentClip) -> Unit,
     onDismissQuickPaste: () -> Unit,
@@ -832,10 +851,12 @@ private fun HydraTopStrip(
 ) {
     val view = LocalView.current
     fun triggerTapHaptic() {
-        if (hapticEnabled) {
+        if (config.hapticEnabled) {
             view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         }
     }
+
+    val showingSwipeableToolbar = !showQuickUndo && quickPasteClip == null && (toolbarExpanded || suggestions.isEmpty())
 
     Row(
         modifier = modifier
@@ -844,6 +865,7 @@ private fun HydraTopStrip(
             .padding(horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // 4-square grid menu button
         Box(
             modifier = Modifier
                 .size(34.dp)
@@ -852,15 +874,36 @@ private fun HydraTopStrip(
                     triggerTapHaptic()
                     onMenuTap()
                 }
-                .semantics { contentDescription = "Tools drawer" },
+                .semantics { contentDescription = "Tools grid menu" },
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = Icons.Rounded.Apps,
+                imageVector = Icons.Rounded.GridView,
                 contentDescription = null,
                 tint = colors.keyLabel,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(19.dp),
             )
+        }
+
+        if (!showingSwipeableToolbar && !showQuickUndo && quickPasteClip == null) {
+            Box(
+                modifier = Modifier
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .clickable {
+                        triggerTapHaptic()
+                        onToggleToolbarExpanded()
+                    }
+                    .semantics { contentDescription = "Show toolbar actions" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = colors.keyHint,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
         }
 
         Box(
@@ -968,6 +1011,16 @@ private fun HydraTopStrip(
                     )
                 }
             }
+        } else if (showingSwipeableToolbar) {
+            HydraSwipeableToolbarRow(
+                actionOrder = config.toolbarActionOrder,
+                config = config,
+                colors = colors,
+                canUndo = canUndo,
+                canRedo = canRedo,
+                onActionTap = onToolbarActionTap,
+                modifier = Modifier.weight(1f),
+            )
         } else {
             Row(
                 modifier = Modifier
@@ -1034,325 +1087,6 @@ private fun HydraTopStrip(
                 contentDescription = null,
                 tint = colors.keyLabel,
                 modifier = Modifier.size(18.dp),
-            )
-        }
-    }
-}
-
-/**
- * In-keyboard Tools Drawer opened from the top-left ⊞ icon (strictly inside keyboard surface),
- * including quick Undo / Redo header pills and tactile haptics on every tile.
- */
-@Composable
-fun HydraToolsDrawerPanel(
-    config: KeyboardGeometryConfig,
-    colors: HydraKeyboardColors,
-    canUndo: Boolean = false,
-    canRedo: Boolean = false,
-    recentClipCount: Int = 0,
-    pinnedClipCount: Int = 0,
-    onBack: () -> Unit,
-    onUndo: () -> Unit = {},
-    onRedo: () -> Unit = {},
-    onOpenClipboard: () -> Unit = {},
-    onOpenTextEditing: () -> Unit,
-    onOpenResize: () -> Unit,
-    onToggleNumberRow: () -> Unit,
-    onToggleKeyPopup: () -> Unit,
-    onCycleTheme: () -> Unit,
-    onOpenSettings: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val view = LocalView.current
-    val bodyHeight = (config.keyRowHeightDp * 4f + config.verticalKeyGapDp * 3f).dp
-
-    fun triggerTapHaptic() {
-        if (config.hapticEnabled) {
-            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-        }
-    }
-
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(colors.canvas)
-            .padding(
-                start = 6.dp,
-                end = 6.dp,
-                top = 4.dp,
-                bottom = config.bottomPaddingDp.dp,
-            ),
-        verticalArrangement = Arrangement.spacedBy(config.verticalKeyGapDp.dp),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(42.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(colors.modifierKeySurface)
-                        .clickable {
-                            triggerTapHaptic()
-                            onBack()
-                        }
-                        .semantics { contentDescription = "Back to keyboard" },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = null,
-                        tint = colors.keyLabel,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                Text(
-                    text = "Tools",
-                    color = colors.keyLabel,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                DrawerHeaderPill(
-                    icon = Icons.AutoMirrored.Rounded.Undo,
-                    label = "Undo",
-                    enabled = canUndo,
-                    colors = colors,
-                    onClick = {
-                        triggerTapHaptic()
-                        onUndo()
-                    },
-                )
-                DrawerHeaderPill(
-                    icon = Icons.AutoMirrored.Rounded.Redo,
-                    label = "Redo",
-                    enabled = canRedo,
-                    colors = colors,
-                    onClick = {
-                        triggerTapHaptic()
-                        onRedo()
-                    },
-                )
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(colors.modifierKeySurface)
-                        .clickable {
-                            triggerTapHaptic()
-                            onOpenSettings()
-                        }
-                        .semantics { contentDescription = "Open settings" },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Settings,
-                        contentDescription = null,
-                        tint = colors.keyLabel,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
-        }
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(bodyHeight),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            // Row 1: Primary power-user panels (Clipboard + Text editing)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1.05f),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                ToolTile(
-                    icon = Icons.Rounded.ContentPaste,
-                    title = "Clipboard",
-                    subtitle = "$recentClipCount recent · $pinnedClipCount pinned",
-                    active = false,
-                    colors = colors,
-                    onClick = {
-                        triggerTapHaptic()
-                        onOpenClipboard()
-                    },
-                    modifier = Modifier.weight(1f).fillMaxSize(),
-                )
-                ToolTile(
-                    icon = Icons.Rounded.TextFields,
-                    title = "Text editing",
-                    subtitle = "Cursor & select",
-                    active = false,
-                    colors = colors,
-                    onClick = {
-                        triggerTapHaptic()
-                        onOpenTextEditing()
-                    },
-                    modifier = Modifier.weight(1f).fillMaxSize(),
-                )
-            }
-            // Row 2: Quick customization toggles
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(0.95f),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                ToolTile(
-                    icon = Icons.Rounded.Height,
-                    title = "Resize",
-                    subtitle = "${config.keyRowHeightDp.roundToInt()} dp",
-                    active = false,
-                    colors = colors,
-                    onClick = {
-                        triggerTapHaptic()
-                        onOpenResize()
-                    },
-                    modifier = Modifier.weight(1f).fillMaxSize(),
-                )
-                ToolTile(
-                    icon = Icons.Rounded.Palette,
-                    title = "Theme",
-                    subtitle = config.themeMode.label,
-                    active = false,
-                    colors = colors,
-                    onClick = {
-                        triggerTapHaptic()
-                        onCycleTheme()
-                    },
-                    modifier = Modifier.weight(1f).fillMaxSize(),
-                )
-                ToolTile(
-                    icon = Icons.Rounded.Dialpad,
-                    title = "Num row",
-                    subtitle = if (config.showNumberRow) "On" else "Off",
-                    active = config.showNumberRow,
-                    colors = colors,
-                    onClick = {
-                        triggerTapHaptic()
-                        onToggleNumberRow()
-                    },
-                    modifier = Modifier.weight(1f).fillMaxSize(),
-                )
-                ToolTile(
-                    icon = Icons.Rounded.TouchApp,
-                    title = "Popup",
-                    subtitle = if (config.showKeyPopup) "On" else "Off",
-                    active = config.showKeyPopup,
-                    colors = colors,
-                    onClick = {
-                        triggerTapHaptic()
-                        onToggleKeyPopup()
-                    },
-                    modifier = Modifier.weight(1f).fillMaxSize(),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun DrawerHeaderPill(
-    icon: ImageVector,
-    label: String,
-    enabled: Boolean,
-    colors: HydraKeyboardColors,
-    onClick: () -> Unit,
-) {
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        shape = CircleShape,
-        color = colors.letterKeySurface,
-        modifier = Modifier
-            .height(34.dp)
-            .alpha(if (enabled) 1f else 0.36f),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = colors.keyLabel,
-                modifier = Modifier.size(16.dp),
-            )
-            Text(
-                text = label,
-                color = colors.keyLabel,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ToolTile(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    active: Boolean,
-    colors: HydraKeyboardColors,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val bg = if (active) colors.accentPillSurface else colors.letterKeySurface
-    val fg = if (active) colors.accentPillContent else colors.keyLabel
-    val subColor = if (active) colors.accentPillContent.copy(alpha = 0.8f) else colors.keyHint
-
-    Surface(
-        onClick = onClick,
-        modifier = modifier,
-        shape = RoundedCornerShape(14.dp),
-        color = bg,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 6.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = title,
-                tint = fg,
-                modifier = Modifier.size(22.dp),
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = title,
-                color = fg,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = subtitle,
-                color = subColor,
-                fontSize = 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
     }

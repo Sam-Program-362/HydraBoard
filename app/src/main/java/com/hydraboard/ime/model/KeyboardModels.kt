@@ -1,5 +1,8 @@
 package com.hydraboard.ime.model
 
+import com.hydraboard.ime.toolbar.ToolbarActionId
+import com.hydraboard.ime.toolbar.ToolbarActionRegistry
+
 enum class KeyType {
     LETTER,
     SYMBOL,
@@ -109,6 +112,7 @@ data class KeyboardGeometryConfig(
     val emojiSuggestionEnabled: Boolean = true,
     val learnTypedWordsEnabled: Boolean = true,
     val clipboardCaptureEnabled: Boolean = true,
+    val toolbarActionOrder: List<ToolbarActionId> = ToolbarActionRegistry.DEFAULT_ORDER,
 ) {
     fun sanitized(): KeyboardGeometryConfig = copy(
         keyRowHeightDp = keyRowHeightDp.finiteOrDefault(DEFAULT_ROW_HEIGHT_DP)
@@ -123,6 +127,7 @@ data class KeyboardGeometryConfig(
             .coerceIn(MIN_CORNER_RADIUS_DP, MAX_CORNER_RADIUS_DP),
         longPressDelayMs = longPressDelayMs.coerceIn(MIN_LONG_PRESS_MS, MAX_LONG_PRESS_MS),
         suggestionSlotCount = suggestionSlotCount.coerceIn(MIN_SUGGESTION_SLOTS, MAX_SUGGESTION_SLOTS),
+        toolbarActionOrder = ToolbarActionRegistry.sanitizeOrder(toolbarActionOrder),
     )
 
     companion object {
