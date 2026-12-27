@@ -38,6 +38,8 @@ import com.hydraboard.ime.clipboard.ClipboardTab
 import com.hydraboard.ime.clipboard.PinnedClip
 import com.hydraboard.ime.clipboard.RecentClip
 import com.hydraboard.ime.editing.EditHistoryStack
+import com.hydraboard.ime.emoji.EmojiRecentsStore
+import com.hydraboard.ime.emoji.RichInputTab
 import com.hydraboard.ime.model.KeyboardGeometryConfig
 import com.hydraboard.ime.model.KeyboardPageId
 import com.hydraboard.ime.model.KeyboardSurfaceMode
@@ -117,6 +119,11 @@ class HydraInputMethodService :
     private var clipboardInputBuffer by mutableStateOf("")
     private var dismissedQuickPasteClipId by mutableStateOf<String?>(null)
 
+    // Phase 4B Emoji & Categorized :-) Kaomoji state
+    private var emojiTab by mutableStateOf(RichInputTab.EMOJI)
+    private var emojiSearchActive by mutableStateOf(false)
+    private var emojiSearchBuffer by mutableStateOf("")
+
     override fun onCreate() {
         super.onCreate()
         savedStateRegistryController.performAttach()
@@ -182,7 +189,7 @@ class HydraInputMethodService :
                         canUndo = canUndo,
                         canRedo = canRedo,
                         showQuickUndoPill = showQuickUndoPill,
-                        clipboardSnapshot = if (isSensitiveField) ClipboardSnapshot() else clipboardSnapshot,
+                        clipboardSnapshot = if (isSensitiveField || isNoLearningField) ClipboardSnapshot() else clipboardSnapshot,
                         clipboardTab = clipboardTab,
                         clipboardSearchQuery = clipboardSearchQuery,
                         clipboardStorageError = clipboardStorageError,
@@ -190,6 +197,10 @@ class HydraInputMethodService :
                         clipboardInputBuffer = clipboardInputBuffer,
                         quickPasteClip = quickPasteClip,
                         toolbarExpanded = toolbarExpanded,
+                        emojiTab = emojiTab,
+                        emojiSearchActive = emojiSearchActive,
+                        emojiSearchQuery = emojiSearchBuffer,
+                        recentEmojis = if (isSensitiveField || isNoLearningField) emptyList() else config.recentEmojis,
                         callbacks = HydraKeyboardCallbacks(
                             onCommitText = ::handleCommitText,
                             onBackspace = ::handleBackspace,
@@ -224,6 +235,8 @@ class HydraInputMethodService :
                             onOpenTextEditing = {
                                 clipboardInputMode = ClipboardInputMode.None
                                 clipboardInputBuffer = ""
+                                emojiSearchActive = false
+                                emojiSearchBuffer = ""
                                 surfaceMode = KeyboardSurfaceMode.TEXT_EDITING
                                 isSelectionMode = false
                                 refreshSelectionState()
@@ -231,6 +244,8 @@ class HydraInputMethodService :
                             onOpenClipboard = {
                                 clipboardInputMode = ClipboardInputMode.None
                                 clipboardInputBuffer = ""
+                                emojiSearchActive = false
+                                emojiSearchBuffer = ""
                                 clipboardStorageError = null
                                 surfaceMode = KeyboardSurfaceMode.CLIPBOARD
                                 serviceScope.launch {
@@ -252,6 +267,8 @@ class HydraInputMethodService :
                             onConfirmClipboardInput = ::confirmClipboardInput,
                             onCancelClipboardInput = ::cancelClipboardInput,
                             onOpenToolsDrawer = {
+                                emojiSearchActive = false
+                                emojiSearchBuffer = ""
                                 surfaceMode = if (surfaceMode == KeyboardSurfaceMode.TOOLS_DRAWER) {
                                     KeyboardSurfaceMode.KEYBOARD
                                 } else {
@@ -263,6 +280,8 @@ class HydraInputMethodService :
                                 isSelectionMode = false
                             },
                             onOpenResizeOverlay = {
+                                emojiSearchActive = false
+                                emojiSearchBuffer = ""
                                 surfaceMode = KeyboardSurfaceMode.RESIZE_OVERLAY
                             },
                             onUpdateConfig = { transform ->
@@ -273,7 +292,34 @@ class HydraInputMethodService :
                             onToggleToolbarExpanded = {
                                 toolbarExpanded = !toolbarExpanded
                             },
+                            onOpenEmojiPanel = {
+                                clipboardInputMode = ClipboardInputMode.None
+                                clipboardInputBuffer = ""
+                                emojiSearchActive = false
+                                emojiSearchBuffer = ""
+                                surfaceMode = KeyboardSurfaceMode.EMOJI
+                            },
+                            onSelectEmojiTab = { tab ->
+                                emojiTab = tab
+                            },
+                            onInsertEmoji = ::handleInsertEmoji,
+                            onInsertKaomoji = ::handleInsertKaomoji,
+                            onStartEmojiSearch = {
+                                clipboardInputMode = ClipboardInputMode.None
+                                clipboardInputBuffer = ""
+                                emojiSearchActive = true
+                                emojiSearchBuffer = ""
+                                surfaceMode = KeyboardSurfaceMode.KEYBOARD
+                                activePage = KeyboardPageId.QWERTY
+                            },
+                            onCloseEmojiSearch = {
+                                emojiSearchActive = false
+                                emojiSearchBuffer = ""
+                                surfaceMode = KeyboardSurfaceMode.EMOJI
+                            },
                             onOpenSettings = {
+                                emojiSearchActive = false
+                                emojiSearchBuffer = ""
                                 surfaceMode = KeyboardSurfaceMode.KEYBOARD
                                 runCatching {
                                     val intent = Intent(this@HydraInputMethodService, SettingsActivity::class.java)
@@ -414,6 +460,8 @@ class HydraInputMethodService :
         clipboardInputMode = ClipboardInputMode.None
         clipboardInputBuffer = ""
         clipboardStorageError = null
+        emojiSearchActive = false
+        emojiSearchBuffer = ""
         val app = application as HydraBoardApplication
         if (!isSensitiveField && !isNoLearningField && latestConfig.clipboardCaptureEnabled) {
             app.captureSystemPrimaryClip()
@@ -474,6 +522,8 @@ class HydraInputMethodService :
         hasSelection = false
         showQuickUndoPill = false
         toolbarExpanded = false
+        emojiSearchActive = false
+        emojiSearchBuffer = ""
         precedingText = ""
         currentSuggestions = emptyList()
         isSensitiveField = false
@@ -502,6 +552,8 @@ class HydraInputMethodService :
         clipboardInputMode = ClipboardInputMode.None
         clipboardInputBuffer = ""
         clipboardStorageError = null
+        emojiSearchActive = false
+        emojiSearchBuffer = ""
         editHistory.clear()
         runCatching { (application as? HydraBoardApplication)?.autocorrectEngine?.clearSession() }
         serviceScope.cancel()
@@ -524,6 +576,12 @@ class HydraInputMethodService :
                 else -> ClipboardPolicy.MAX_TITLE_CHARS
             }
             clipboardInputBuffer = ClipboardRepository.safeTakeCodeUnits(clipboardInputBuffer + transformed, maxLen)
+            return
+        }
+        if (emojiSearchActive) {
+            val transformed = shiftController.transformInput(rawText, emojiSearchBuffer.takeLast(4))
+            shiftState = shiftController.currentState()
+            emojiSearchBuffer = ClipboardRepository.safeTakeCodeUnits(emojiSearchBuffer + transformed, 40)
             return
         }
         val ic = currentInputConnection ?: return
@@ -629,7 +687,7 @@ class HydraInputMethodService :
     }
 
     private fun handleSuggestionTap(item: SuggestionItem) {
-        if (clipboardInputMode != ClipboardInputMode.None) return
+        if (clipboardInputMode != ClipboardInputMode.None || emojiSearchActive) return
         val ic = currentInputConnection ?: return
         val app = application as HydraBoardApplication
         lastInternalEditUptimeMs = SystemClock.uptimeMillis()
@@ -684,6 +742,13 @@ class HydraInputMethodService :
             }
             return
         }
+        if (emojiSearchActive) {
+            if (emojiSearchBuffer.isNotEmpty()) {
+                val len = lastGraphemeClusterLength(emojiSearchBuffer).coerceAtLeast(1)
+                emojiSearchBuffer = emojiSearchBuffer.dropLast(len)
+            }
+            return
+        }
         val ic = currentInputConnection ?: return
         lastInternalEditUptimeMs = SystemClock.uptimeMillis()
         lastSpaceTapMs = Long.MIN_VALUE
@@ -724,7 +789,7 @@ class HydraInputMethodService :
     }
 
     private fun handleSpacebarCursorMove(delta: Int) {
-        if (clipboardInputMode != ClipboardInputMode.None) return
+        if (clipboardInputMode != ClipboardInputMode.None || emojiSearchActive) return
         val ic = currentInputConnection ?: return
         lastInternalEditUptimeMs = SystemClock.uptimeMillis()
         lastSpaceTapMs = Long.MIN_VALUE
@@ -736,7 +801,7 @@ class HydraInputMethodService :
     }
 
     private fun handleBackspaceSwipePreview(wordCount: Int) {
-        if (clipboardInputMode != ClipboardInputMode.None) {
+        if (clipboardInputMode != ClipboardInputMode.None || emojiSearchActive) {
             resetBackspaceSwipeAnchor()
             return
         }
@@ -777,11 +842,11 @@ class HydraInputMethodService :
     }
 
     private fun handleBackspaceSwipeDeleteWords(wordCount: Int) {
-        toolbarExpanded = false
-        if (clipboardInputMode != ClipboardInputMode.None) {
+        if (clipboardInputMode != ClipboardInputMode.None || emojiSearchActive) {
             resetBackspaceSwipeAnchor()
             return
         }
+        toolbarExpanded = false
         val ic = currentInputConnection ?: return
         lastInternalEditUptimeMs = SystemClock.uptimeMillis()
         lastSpaceTapMs = Long.MIN_VALUE
@@ -912,6 +977,12 @@ class HydraInputMethodService :
             confirmClipboardInput()
             return
         }
+        if (emojiSearchActive) {
+            emojiSearchActive = false
+            emojiSearchBuffer = ""
+            surfaceMode = KeyboardSurfaceMode.EMOJI
+            return
+        }
         val ic = currentInputConnection ?: return
         lastInternalEditUptimeMs = SystemClock.uptimeMillis()
         lastSpaceTapMs = Long.MIN_VALUE
@@ -930,6 +1001,46 @@ class HydraInputMethodService :
             ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
         }
         refreshContextAndSuggestions(debounceMs = 0L)
+    }
+
+    private fun handleInsertEmoji(emoji: String) {
+        if (emoji.isEmpty()) return
+        val ic = currentInputConnection ?: return
+        val app = application as HydraBoardApplication
+        lastInternalEditUptimeMs = SystemClock.uptimeMillis()
+        lastSpaceTapMs = Long.MIN_VALUE
+        showQuickUndoPill = false
+        toolbarExpanded = false
+        currentTokenManuallyEdited = false
+        ic.commitText(emoji, 1)
+        editHistory.recordEdit(deletedText = "", insertedText = emoji, isSensitiveField = isSensitiveField)
+        syncHistoryFlags()
+        if (!isSensitiveField && !isNoLearningField) {
+            serviceScope.launch {
+                app.settingsRepository.updateConfig { cfg ->
+                    cfg.copy(recentEmojis = EmojiRecentsStore.recordRecent(cfg.recentEmojis, emoji))
+                }
+            }
+        }
+        if (!isSensitiveField) {
+            refreshContextAndSuggestions(debounceMs = 0L)
+        }
+    }
+
+    private fun handleInsertKaomoji(kaomoji: String) {
+        if (kaomoji.isEmpty()) return
+        val ic = currentInputConnection ?: return
+        lastInternalEditUptimeMs = SystemClock.uptimeMillis()
+        lastSpaceTapMs = Long.MIN_VALUE
+        showQuickUndoPill = false
+        toolbarExpanded = false
+        currentTokenManuallyEdited = false
+        ic.commitText(kaomoji, 1)
+        editHistory.recordEdit(deletedText = "", insertedText = kaomoji, isSensitiveField = isSensitiveField)
+        syncHistoryFlags()
+        if (!isSensitiveField) {
+            refreshContextAndSuggestions(debounceMs = 0L)
+        }
     }
 
     private fun commitPastedText(text: String) {

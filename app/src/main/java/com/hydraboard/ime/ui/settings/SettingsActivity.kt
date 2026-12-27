@@ -8,6 +8,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,6 +42,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import com.hydraboard.ime.HydraBoardApplication
 import com.hydraboard.ime.data.CustomDictionaryEntry
 import com.hydraboard.ime.model.HydraThemeMode
@@ -78,6 +81,17 @@ class SettingsActivity : ComponentActivity() {
                 initial = emptyList()
             )
             val scope = rememberCoroutineScope()
+            val systemDark = isSystemInDarkTheme()
+            val useDark = when (config.themeMode) {
+                HydraThemeMode.SOFT_DARK -> true
+                HydraThemeMode.SOFT_LIGHT -> false
+                HydraThemeMode.SYSTEM, HydraThemeMode.MATERIAL_YOU -> systemDark
+            }
+            SideEffect {
+                val insetsController = WindowCompat.getInsetsController(window, window.decorView)
+                insetsController.isAppearanceLightStatusBars = !useDark
+                insetsController.isAppearanceLightNavigationBars = !useDark
+            }
 
             HydraBoardTheme(themeMode = config.themeMode) {
                 HydraSettingsScreen(

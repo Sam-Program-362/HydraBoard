@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.hydraboard.ime.emoji.EmojiRecentsStore
 import com.hydraboard.ime.model.HydraThemeMode
 import com.hydraboard.ime.model.KeyboardGeometryConfig
 import com.hydraboard.ime.toolbar.ToolbarActionRegistry
@@ -42,6 +43,7 @@ class SettingsRepository(private val context: Context) {
         val LEARN_TYPED_WORDS_ENABLED = booleanPreferencesKey("learn_typed_words_enabled")
         val CLIPBOARD_CAPTURE_ENABLED = booleanPreferencesKey("clipboard_capture_enabled")
         val TOOLBAR_ACTION_ORDER = stringPreferencesKey("toolbar_action_order")
+        val RECENT_EMOJIS = stringPreferencesKey("recent_emojis")
     }
 
     val configFlow: Flow<KeyboardGeometryConfig> = context.hydraDataStore.data.map { prefs ->
@@ -71,6 +73,7 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.LEARN_TYPED_WORDS_ENABLED] = updated.learnTypedWordsEnabled
             prefs[Keys.CLIPBOARD_CAPTURE_ENABLED] = updated.clipboardCaptureEnabled
             prefs[Keys.TOOLBAR_ACTION_ORDER] = ToolbarActionRegistry.encodeOrder(updated.toolbarActionOrder)
+            prefs[Keys.RECENT_EMOJIS] = EmojiRecentsStore.encode(updated.recentEmojis)
         }
     }
 
@@ -99,6 +102,7 @@ class SettingsRepository(private val context: Context) {
             learnTypedWordsEnabled = prefs[Keys.LEARN_TYPED_WORDS_ENABLED] ?: true,
             clipboardCaptureEnabled = prefs[Keys.CLIPBOARD_CAPTURE_ENABLED] ?: true,
             toolbarActionOrder = ToolbarActionRegistry.decodeOrder(prefs[Keys.TOOLBAR_ACTION_ORDER]),
+            recentEmojis = EmojiRecentsStore.decode(prefs[Keys.RECENT_EMOJIS]),
         ).sanitized()
     }
 }
