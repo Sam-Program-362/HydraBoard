@@ -161,7 +161,7 @@ fun HydraSwipeableToolbarRow(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(34.dp)
+                            .height(31.dp)
                             .padding(horizontal = 2.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(
@@ -203,8 +203,8 @@ fun HydraSwipeableToolbarRow(
                     val selected = pagerState.currentPage == index
                     Box(
                         modifier = Modifier
-                            .width(if (selected) 12.dp else 4.dp)
-                            .height(3.dp)
+                            .width(if (selected) 10.dp else 3.5.dp)
+                            .height(2.5.dp)
                             .clip(CircleShape)
                             .background(
                                 if (selected) colors.accentPillSurface
@@ -413,8 +413,8 @@ fun HydraToolsGridPanel(
                 .fillMaxWidth()
                 .height(bodyHeight),
             contentPadding = PaddingValues(bottom = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(7.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             item(span = { GridItemSpan(2) }) {
                 GridSectionLabel(
@@ -544,20 +544,20 @@ private fun ToolGridPill(
         color = surfaceColor,
         modifier = Modifier
             .fillMaxWidth()
-            .height(50.dp)
+            .height(44.dp)
             .alpha(if (enabled) 1f else 0.42f),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 10.dp),
+                .padding(horizontal = if (isEditMode) 7.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (isEditMode) 6.dp else 8.dp),
         ) {
             if (isEditMode) {
                 Box(
                     modifier = Modifier
-                        .size(22.dp)
+                        .size(20.dp)
                         .clip(CircleShape)
                         .background(
                             if (isPinnedSlot) colors.accentPillSurface
@@ -589,7 +589,7 @@ private fun ToolGridPill(
                 Text(
                     text = if (isEditMode) action.shortLabel else action.title,
                     color = fgColor,
-                    fontSize = 12.5.sp,
+                    fontSize = if (isEditMode) 12.sp else 12.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -646,7 +646,7 @@ private fun ReorderArrowButton(
 ) {
     Box(
         modifier = Modifier
-            .size(26.dp)
+            .size(24.dp)
             .clip(CircleShape)
             .background(colors.modifierKeySurface)
             .alpha(if (enabled) 1f else 0.30f)
