@@ -182,7 +182,7 @@ class HydraInputMethodService :
                         canUndo = canUndo,
                         canRedo = canRedo,
                         showQuickUndoPill = showQuickUndoPill,
-                        clipboardSnapshot = clipboardSnapshot,
+                        clipboardSnapshot = if (isSensitiveField) ClipboardSnapshot() else clipboardSnapshot,
                         clipboardTab = clipboardTab,
                         clipboardSearchQuery = clipboardSearchQuery,
                         clipboardStorageError = clipboardStorageError,
@@ -217,7 +217,7 @@ class HydraInputMethodService :
                             onQuickUndoTap = {
                                 handlePanelUndo()
                                 showQuickUndoPill = false
-        toolbarExpanded = false
+                                toolbarExpanded = false
                             },
                             onUndo = ::handlePanelUndo,
                             onRedo = ::handlePanelRedo,
@@ -777,6 +777,7 @@ class HydraInputMethodService :
     }
 
     private fun handleBackspaceSwipeDeleteWords(wordCount: Int) {
+        toolbarExpanded = false
         if (clipboardInputMode != ClipboardInputMode.None) {
             resetBackspaceSwipeAnchor()
             return

@@ -87,4 +87,14 @@ class ToolbarActionRegistryTest {
         assertEquals(ToolbarActionId.VOICE, config.toolbarActionOrder[0])
         assertEquals(ToolbarActionId.CLIPBOARD, config.toolbarActionOrder[1])
     }
+
+    @Test
+    fun decodeNullBlankAndZeroPageSizeFallBackSafely() {
+        assertEquals(ToolbarActionRegistry.DEFAULT_ORDER, ToolbarActionRegistry.decodeOrder(null))
+        assertEquals(ToolbarActionRegistry.DEFAULT_ORDER, ToolbarActionRegistry.decodeOrder(""))
+        assertEquals(ToolbarActionRegistry.DEFAULT_ORDER, ToolbarActionRegistry.decodeOrder(" ,  , "))
+        val singleItemPages = ToolbarActionRegistry.pages(ToolbarActionRegistry.DEFAULT_ORDER, pageSize = 0)
+        assertEquals(ToolbarActionId.entries.size, singleItemPages.size)
+        assertTrue(singleItemPages.all { it.size == 1 })
+    }
 }

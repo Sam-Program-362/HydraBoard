@@ -53,8 +53,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -169,7 +173,13 @@ fun HydraSwipeableToolbarRow(
                                 triggerTapHaptic()
                                 onActionTap(action)
                             }
-                            .semantics { contentDescription = action.title },
+                            .semantics {
+                                contentDescription = action.title
+                                role = Role.Button
+                                if (action == ToolbarActionId.NUMBER_ROW || action == ToolbarActionId.KEY_POPUP) {
+                                    stateDescription = if (active) "On" else "Off"
+                                }
+                            },
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
@@ -320,7 +330,7 @@ fun HydraToolsGridPanel(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.RestartAlt,
-                                contentDescription = "Reset toolbar order",
+                                contentDescription = null,
                                 tint = colors.keyLabel,
                                 modifier = Modifier.size(16.dp),
                             )
@@ -349,7 +359,7 @@ fun HydraToolsGridPanel(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Check,
-                                contentDescription = "Done editing toolbar",
+                                contentDescription = null,
                                 tint = colors.accentPillContent,
                                 modifier = Modifier.size(16.dp),
                             )
@@ -560,13 +570,13 @@ private fun ToolGridPill(
                         color = if (isPinnedSlot) colors.accentPillContent else colors.keyHint,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        fontFeatureSettings = "tnum",
+                        style = TextStyle(fontFeatureSettings = "tnum"),
                     )
                 }
             } else {
                 Icon(
                     imageVector = action.icon(),
-                    contentDescription = action.title,
+                    contentDescription = null,
                     tint = fgColor,
                     modifier = Modifier.size(19.dp),
                 )
