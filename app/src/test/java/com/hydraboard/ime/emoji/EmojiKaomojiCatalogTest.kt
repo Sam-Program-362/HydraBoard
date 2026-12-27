@@ -53,7 +53,7 @@ class EmojiKaomojiCatalogTest {
         val kaomojiTexts = EmojiKaomojiCatalog.kaomoji.map { it.text }
         assertEquals(kaomojiTexts.size, kaomojiTexts.distinct().size)
 
-        val victory = EmojiKaomojiCatalog.emojis.first { it.name == "victory hand" }
+        val victory = EmojiKaomojiCatalog.emojis.first { it.emoji == "✌️" }
         val variants = EmojiKaomojiCatalog.skinToneVariants(victory)
         assertEquals(6, variants.size)
         assertEquals("✌️", variants.first())
