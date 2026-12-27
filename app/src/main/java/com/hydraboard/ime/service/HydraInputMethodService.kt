@@ -88,6 +88,7 @@ class HydraInputMethodService :
     private var canUndo by mutableStateOf(false)
     private var canRedo by mutableStateOf(false)
     private var showQuickUndoPill by mutableStateOf(false)
+    private var toolbarExpanded by mutableStateOf(false)
     private var precedingText by mutableStateOf<CharSequence>("")
     private var currentSuggestions by mutableStateOf<List<SuggestionItem>>(emptyList())
     private var latestConfig: KeyboardGeometryConfig = KeyboardGeometryConfig()
@@ -188,6 +189,7 @@ class HydraInputMethodService :
                         clipboardInputMode = clipboardInputMode,
                         clipboardInputBuffer = clipboardInputBuffer,
                         quickPasteClip = quickPasteClip,
+                        toolbarExpanded = toolbarExpanded,
                         callbacks = HydraKeyboardCallbacks(
                             onCommitText = ::handleCommitText,
                             onBackspace = ::handleBackspace,
@@ -215,6 +217,7 @@ class HydraInputMethodService :
                             onQuickUndoTap = {
                                 handlePanelUndo()
                                 showQuickUndoPill = false
+        toolbarExpanded = false
                             },
                             onUndo = ::handlePanelUndo,
                             onRedo = ::handlePanelRedo,
@@ -266,6 +269,9 @@ class HydraInputMethodService :
                                 serviceScope.launch {
                                     app.settingsRepository.updateConfig(transform)
                                 }
+                            },
+                            onToggleToolbarExpanded = {
+                                toolbarExpanded = !toolbarExpanded
                             },
                             onOpenSettings = {
                                 surfaceMode = KeyboardSurfaceMode.KEYBOARD
@@ -404,6 +410,7 @@ class HydraInputMethodService :
         surfaceMode = KeyboardSurfaceMode.KEYBOARD
         isSelectionMode = false
         showQuickUndoPill = false
+        toolbarExpanded = false
         clipboardInputMode = ClipboardInputMode.None
         clipboardInputBuffer = ""
         clipboardStorageError = null
@@ -466,6 +473,7 @@ class HydraInputMethodService :
         isSelectionMode = false
         hasSelection = false
         showQuickUndoPill = false
+        toolbarExpanded = false
         precedingText = ""
         currentSuggestions = emptyList()
         isSensitiveField = false
@@ -489,6 +497,7 @@ class HydraInputMethodService :
         isSensitiveField = false
         isNoLearningField = false
         showQuickUndoPill = false
+        toolbarExpanded = false
         currentTokenManuallyEdited = false
         clipboardInputMode = ClipboardInputMode.None
         clipboardInputBuffer = ""
@@ -522,6 +531,7 @@ class HydraInputMethodService :
         val nowMs = SystemClock.uptimeMillis()
         lastInternalEditUptimeMs = nowMs
         showQuickUndoPill = false
+        toolbarExpanded = false
 
         // Double-space period: two quick spaces after a word -> ". "
         if (rawText == " " && latestConfig.doubleSpacePeriodEnabled && !isSensitiveField) {
@@ -625,6 +635,7 @@ class HydraInputMethodService :
         lastInternalEditUptimeMs = SystemClock.uptimeMillis()
         lastSpaceTapMs = Long.MIN_VALUE
         showQuickUndoPill = false
+        toolbarExpanded = false
         currentTokenManuallyEdited = false
 
         val before = if (isSensitiveField) "" else ic.getTextBeforeCursor(48, 0)?.toString().orEmpty()
@@ -677,6 +688,7 @@ class HydraInputMethodService :
         lastInternalEditUptimeMs = SystemClock.uptimeMillis()
         lastSpaceTapMs = Long.MIN_VALUE
         showQuickUndoPill = false
+        toolbarExpanded = false
 
         if (isSensitiveField) {
             // Dispatch KEYCODE_DEL so password fields delete active selection or last char without IME reading text
@@ -717,6 +729,7 @@ class HydraInputMethodService :
         lastInternalEditUptimeMs = SystemClock.uptimeMillis()
         lastSpaceTapMs = Long.MIN_VALUE
         showQuickUndoPill = false
+        toolbarExpanded = false
         val keyCode = if (delta > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT
         sendDpadKey(ic, keyCode, shiftHeld = false)
         refreshContextAndSuggestions(debounceMs = 40L)
@@ -902,6 +915,7 @@ class HydraInputMethodService :
         lastInternalEditUptimeMs = SystemClock.uptimeMillis()
         lastSpaceTapMs = Long.MIN_VALUE
         showQuickUndoPill = false
+        toolbarExpanded = false
         currentTokenManuallyEdited = false
         val editorInfo = currentInputEditorInfo
         val actionId = editorInfo?.imeOptions?.and(EditorInfo.IME_MASK_ACTION)
@@ -923,6 +937,7 @@ class HydraInputMethodService :
         lastInternalEditUptimeMs = SystemClock.uptimeMillis()
         lastSpaceTapMs = Long.MIN_VALUE
         showQuickUndoPill = false
+        toolbarExpanded = false
         currentTokenManuallyEdited = false
 
         val selected = if (isSensitiveField) "" else ic.getSelectedText(0)?.toString().orEmpty()

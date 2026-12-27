@@ -454,4 +454,101 @@ class HydraBoardVisualSnapshotTest {
         }
         composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/clipboard_inline_search_dark.png")
     }
+
+    @Test
+    fun toolbar5ActionPage1SoftDark() {
+        val registry = LayoutRegistry.withBuiltInDefaults()
+        val modes = ShiftModeRegistry.withBuiltInDefaults().allModes()
+        composeRule.setContent {
+            HydraBoardTheme(themeMode = HydraThemeMode.SOFT_DARK) {
+                HydraKeyboardSurface(
+                    layoutRegistry = registry,
+                    activePage = KeyboardPageId.QWERTY,
+                    shiftState = ShiftState(),
+                    availableShiftModes = modes,
+                    config = KeyboardGeometryConfig(
+                        themeMode = HydraThemeMode.SOFT_DARK,
+                        showNumberRow = false,
+                    ),
+                    suggestions = emptyList(),
+                    canUndo = true,
+                    canRedo = false,
+                    callbacks = dummyCallbacks,
+                )
+            }
+        }
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/toolbar_5action_page1_soft_dark.png")
+    }
+
+    @Test
+    fun toolbar5ActionPage1SoftLight() {
+        val registry = LayoutRegistry.withBuiltInDefaults()
+        val modes = ShiftModeRegistry.withBuiltInDefaults().allModes()
+        composeRule.setContent {
+            HydraBoardTheme(themeMode = HydraThemeMode.SOFT_LIGHT) {
+                HydraKeyboardSurface(
+                    layoutRegistry = registry,
+                    activePage = KeyboardPageId.QWERTY,
+                    shiftState = ShiftState(),
+                    availableShiftModes = modes,
+                    config = KeyboardGeometryConfig(
+                        themeMode = HydraThemeMode.SOFT_LIGHT,
+                        showNumberRow = false,
+                    ),
+                    suggestions = emptyList(),
+                    canUndo = true,
+                    canRedo = true,
+                    callbacks = dummyCallbacks,
+                )
+            }
+        }
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/toolbar_5action_page1_soft_light.png")
+    }
+
+    @Test
+    fun toolsGrid2ColSoftLight() {
+        val registry = LayoutRegistry.withBuiltInDefaults()
+        val modes = ShiftModeRegistry.withBuiltInDefaults().allModes()
+        composeRule.setContent {
+            HydraBoardTheme(themeMode = HydraThemeMode.SOFT_LIGHT) {
+                HydraKeyboardSurface(
+                    layoutRegistry = registry,
+                    activePage = KeyboardPageId.QWERTY,
+                    shiftState = ShiftState(),
+                    availableShiftModes = modes,
+                    config = KeyboardGeometryConfig(themeMode = HydraThemeMode.SOFT_LIGHT),
+                    surfaceMode = KeyboardSurfaceMode.TOOLS_DRAWER,
+                    canUndo = true,
+                    canRedo = true,
+                    clipboardSnapshot = sampleClipboardSnapshot,
+                    callbacks = dummyCallbacks,
+                )
+            }
+        }
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/tools_grid_2col_soft_light.png")
+    }
+
+    @Test
+    fun toolsGridEditModeSoftDark() {
+        val registry = LayoutRegistry.withBuiltInDefaults()
+        val modes = ShiftModeRegistry.withBuiltInDefaults().allModes()
+        composeRule.setContent {
+            HydraBoardTheme(themeMode = HydraThemeMode.SOFT_DARK) {
+                HydraKeyboardSurface(
+                    layoutRegistry = registry,
+                    activePage = KeyboardPageId.QWERTY,
+                    shiftState = ShiftState(),
+                    availableShiftModes = modes,
+                    config = KeyboardGeometryConfig(themeMode = HydraThemeMode.SOFT_DARK),
+                    surfaceMode = KeyboardSurfaceMode.TOOLS_DRAWER,
+                    canUndo = true,
+                    canRedo = false,
+                    clipboardSnapshot = sampleClipboardSnapshot,
+                    initialToolsEditMode = true,
+                    callbacks = dummyCallbacks,
+                )
+            }
+        }
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/tools_grid_edit_mode_soft_dark.png")
+    }
 }

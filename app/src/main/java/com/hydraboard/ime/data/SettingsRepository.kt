@@ -12,6 +12,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.hydraboard.ime.model.HydraThemeMode
 import com.hydraboard.ime.model.KeyboardGeometryConfig
+import com.hydraboard.ime.toolbar.ToolbarActionRegistry
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -40,6 +41,7 @@ class SettingsRepository(private val context: Context) {
         val EMOJI_SUGGESTION_ENABLED = booleanPreferencesKey("emoji_suggestion_enabled")
         val LEARN_TYPED_WORDS_ENABLED = booleanPreferencesKey("learn_typed_words_enabled")
         val CLIPBOARD_CAPTURE_ENABLED = booleanPreferencesKey("clipboard_capture_enabled")
+        val TOOLBAR_ACTION_ORDER = stringPreferencesKey("toolbar_action_order")
     }
 
     val configFlow: Flow<KeyboardGeometryConfig> = context.hydraDataStore.data.map { prefs ->
@@ -68,6 +70,7 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.EMOJI_SUGGESTION_ENABLED] = updated.emojiSuggestionEnabled
             prefs[Keys.LEARN_TYPED_WORDS_ENABLED] = updated.learnTypedWordsEnabled
             prefs[Keys.CLIPBOARD_CAPTURE_ENABLED] = updated.clipboardCaptureEnabled
+            prefs[Keys.TOOLBAR_ACTION_ORDER] = ToolbarActionRegistry.encodeOrder(updated.toolbarActionOrder)
         }
     }
 
@@ -95,6 +98,7 @@ class SettingsRepository(private val context: Context) {
             emojiSuggestionEnabled = prefs[Keys.EMOJI_SUGGESTION_ENABLED] ?: true,
             learnTypedWordsEnabled = prefs[Keys.LEARN_TYPED_WORDS_ENABLED] ?: true,
             clipboardCaptureEnabled = prefs[Keys.CLIPBOARD_CAPTURE_ENABLED] ?: true,
+            toolbarActionOrder = ToolbarActionRegistry.decodeOrder(prefs[Keys.TOOLBAR_ACTION_ORDER]),
         ).sanitized()
     }
 }
