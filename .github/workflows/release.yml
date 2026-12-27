@@ -1,4 +1,4 @@
-name: Signed Release APK
+name: Signed Release & UI Snapshot APK
 
 on:
   push:
@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   build-apk:
-    name: Build Release or Snapshot APK
+    name: Build Release or Snapshot APK & Visuals
     runs-on: ubuntu-latest
     timeout-minutes: 25
 
@@ -24,6 +24,15 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+
+      - name: Cache Robolectric Maven repository
+        if: startsWith(github.ref_name, 'ui-snap-')
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: robolectric-m2-${{ runner.os }}-${{ hashFiles('**/build.gradle.kts', 'gradle/libs.versions.toml') }}
+          restore-keys: |
+            robolectric-m2-${{ runner.os }}-
 
       - name: Set up Gradle 8.11.1
         uses: gradle/actions/setup-gradle@v4
@@ -51,29 +60,37 @@ jobs:
             echo "signed=false" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Record Visual Snapshots (ui-snap-* tags)
+        if: startsWith(github.ref_name, 'ui-snap-')
+        run: |
+          gradle recordRoborazziDebug --stacktrace
+          mkdir -p /tmp/release-assets
+          find app/build/outputs/roborazzi -name '*.png' -exec cp {} /tmp/release-assets/ \;
+
       - name: Build APK
         env:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         run: |
+          mkdir -p /tmp/release-assets
           if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then
             gradle assembleRelease --stacktrace
-            cp app/build/outputs/apk/release/app-release.apk /tmp/HydraBoard-${GITHUB_REF_NAME}.apk
+            cp app/build/outputs/apk/release/app-release.apk /tmp/release-assets/HydraBoard-${GITHUB_REF_NAME}.apk
           else
             gradle assembleDebug --stacktrace
-            cp app/build/outputs/apk/debug/app-debug.apk /tmp/HydraBoard-${GITHUB_REF_NAME}-debug.apk
+            cp app/build/outputs/apk/debug/app-debug.apk /tmp/release-assets/HydraBoard-${GITHUB_REF_NAME}-debug.apk
           fi
 
       - name: Shred temporary keystore
         if: always()
         run: shred -u -z /tmp/hydraboard-release.jks 2>/dev/null || rm -f /tmp/hydraboard-release.jks
 
-      - name: Upload built APK artifact
+      - name: Upload built release assets
         uses: actions/upload-artifact@v4
         with:
-          name: release-apk
-          path: /tmp/HydraBoard-*.apk
+          name: release-assets
+          path: /tmp/release-assets/*
           retention-days: 7
 
   publish-release:
@@ -83,10 +100,10 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Download built APK artifact
+      - name: Download built release assets
         uses: actions/download-artifact@v4
         with:
-          name: release-apk
+          name: release-assets
           path: dist
 
       - name: Publish GitHub Release
@@ -94,4 +111,4 @@ jobs:
         with:
           prerelease: ${{ startsWith(github.ref_name, 'ui-snap-') }}
           generate_release_notes: true
-          files: dist/*.apk
+          files: dist/*
