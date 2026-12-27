@@ -83,6 +83,7 @@ import com.hydraboard.ime.clipboard.ClipboardSnapshot
 import com.hydraboard.ime.clipboard.ClipboardTab
 import com.hydraboard.ime.clipboard.PinnedClip
 import com.hydraboard.ime.clipboard.RecentClip
+import com.hydraboard.ime.emoji.RichInputTab
 import com.hydraboard.ime.layout.LayoutRegistry
 import com.hydraboard.ime.model.HydraThemeMode
 import com.hydraboard.ime.model.KeySpec
@@ -100,6 +101,8 @@ import com.hydraboard.ime.ui.clipboard.ClipboardInlineInputBar
 import com.hydraboard.ime.ui.clipboard.ClipboardPanelCallbacks
 import com.hydraboard.ime.ui.clipboard.HydraClipboardPanel
 import com.hydraboard.ime.ui.editing.HydraTextEditingPanel
+import com.hydraboard.ime.ui.emoji.EmojiInlineSearchBar
+import com.hydraboard.ime.ui.emoji.HydraEmojiPanel
 import com.hydraboard.ime.toolbar.ToolbarActionId
 import com.hydraboard.ime.ui.editing.TextEditingCallbacks
 import com.hydraboard.ime.ui.toolbar.HydraSwipeableToolbarRow
@@ -145,6 +148,12 @@ data class HydraKeyboardCallbacks(
     val onOpenSettings: () -> Unit = {},
     val onVoiceTap: () -> Unit = {},
     val onToggleToolbarExpanded: () -> Unit = {},
+    val onOpenEmojiPanel: () -> Unit = {},
+    val onSelectEmojiTab: (RichInputTab) -> Unit = {},
+    val onInsertEmoji: (String) -> Unit = {},
+    val onInsertKaomoji: (String) -> Unit = {},
+    val onStartEmojiSearch: () -> Unit = {},
+    val onCloseEmojiSearch: () -> Unit = {},
 )
 
 private data class ActivePopupState(
@@ -204,6 +213,10 @@ fun HydraKeyboardSurface(
     quickPasteClip: RecentClip? = null,
     toolbarExpanded: Boolean = false,
     initialToolsEditMode: Boolean = false,
+    emojiTab: RichInputTab = RichInputTab.EMOJI,
+    emojiSearchActive: Boolean = false,
+    emojiSearchQuery: String = "",
+    recentEmojis: List<String> = config.recentEmojis,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalHydraKeyboardColors.current
@@ -231,6 +244,23 @@ fun HydraKeyboardSurface(
             searchQuery = clipboardSearchQuery,
             storageErrorMessage = clipboardStorageError,
             callbacks = clipboardCallbacks,
+            modifier = modifier,
+        )
+        return
+    }
+
+    if (surfaceMode == KeyboardSurfaceMode.EMOJI) {
+        HydraEmojiPanel(
+            config = config,
+            colors = colors,
+            activeTab = emojiTab,
+            recentEmojis = recentEmojis,
+            onSelectTab = callbacks.onSelectEmojiTab,
+            onInsertEmoji = callbacks.onInsertEmoji,
+            onInsertKaomoji = callbacks.onInsertKaomoji,
+            onStartSearch = callbacks.onStartEmojiSearch,
+            onBackspace = callbacks.onBackspace,
+            onBackToKeyboard = callbacks.onCloseOverlay,
             modifier = modifier,
         )
         return
@@ -386,6 +416,22 @@ fun HydraKeyboardSurface(
                     onPastePinnedFromSearch = callbacks.onPastePinnedFromSearch,
                     onConfirm = callbacks.onConfirmClipboardInput,
                     onCancel = callbacks.onCancelClipboardInput,
+                    modifier = Modifier.onSizeChanged { measuredTopStripHeightPx = it.height.toFloat() },
+                )
+            } else if (emojiSearchActive) {
+                EmojiInlineSearchBar(
+                    activeTab = emojiTab,
+                    query = emojiSearchQuery,
+                    colors = colors,
+                    hapticEnabled = config.hapticEnabled,
+                    onInsertMatch = { match ->
+                        if (emojiTab == RichInputTab.KAOMOJI) {
+                            callbacks.onInsertKaomoji(match)
+                        } else {
+                            callbacks.onInsertEmoji(match)
+                        }
+                    },
+                    onClose = callbacks.onCloseEmojiSearch,
                     modifier = Modifier.onSizeChanged { measuredTopStripHeightPx = it.height.toFloat() },
                 )
             } else {
@@ -1703,9 +1749,7 @@ private fun dispatchKeyTap(
             callbacks.onSwitchPage(target)
         }
         KeyType.NUMPAD_TOGGLE -> callbacks.onSwitchPage(KeyboardPageId.NUMBER_PAD)
-        KeyType.EMOJI -> {
-            // Emoji + Kaomoji keypage lands in Phase 4
-        }
+        KeyType.EMOJI -> callbacks.onOpenEmojiPanel()
         else -> callbacks.onCommitText(key.outputText)
     }
 }

@@ -9,6 +9,7 @@ import com.hydraboard.ime.clipboard.ClipboardTab
 import com.hydraboard.ime.clipboard.PinFolder
 import com.hydraboard.ime.clipboard.PinnedClip
 import com.hydraboard.ime.clipboard.RecentClip
+import com.hydraboard.ime.emoji.RichInputTab
 import com.hydraboard.ime.layout.LayoutRegistry
 import com.hydraboard.ime.ui.clipboard.ClipboardPanelCallbacks
 import com.hydraboard.ime.model.HydraThemeMode
@@ -550,5 +551,97 @@ class HydraBoardVisualSnapshotTest {
             }
         }
         composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/tools_grid_edit_mode_soft_dark.png")
+    }
+
+    @Test
+    fun emojiGridSoftDark() {
+        val registry = LayoutRegistry.withBuiltInDefaults()
+        val modes = ShiftModeRegistry.withBuiltInDefaults().allModes()
+        composeRule.setContent {
+            HydraBoardTheme(themeMode = HydraThemeMode.SOFT_DARK) {
+                HydraKeyboardSurface(
+                    layoutRegistry = registry,
+                    activePage = KeyboardPageId.QWERTY,
+                    shiftState = ShiftState(),
+                    availableShiftModes = modes,
+                    config = KeyboardGeometryConfig(themeMode = HydraThemeMode.SOFT_DARK),
+                    surfaceMode = KeyboardSurfaceMode.EMOJI,
+                    emojiTab = RichInputTab.EMOJI,
+                    recentEmojis = emptyList(),
+                    callbacks = dummyCallbacks,
+                )
+            }
+        }
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/emoji_grid_soft_dark.png")
+    }
+
+    @Test
+    fun emojiGridSoftLight() {
+        val registry = LayoutRegistry.withBuiltInDefaults()
+        val modes = ShiftModeRegistry.withBuiltInDefaults().allModes()
+        val sampleRecents = listOf("😊", "🔥", "❤️", "😂", "👍", "🎉", "🚀", "☕", "🥞", "💻", "✅", "🙏")
+        composeRule.setContent {
+            HydraBoardTheme(themeMode = HydraThemeMode.SOFT_LIGHT) {
+                HydraKeyboardSurface(
+                    layoutRegistry = registry,
+                    activePage = KeyboardPageId.QWERTY,
+                    shiftState = ShiftState(),
+                    availableShiftModes = modes,
+                    config = KeyboardGeometryConfig(
+                        themeMode = HydraThemeMode.SOFT_LIGHT,
+                        recentEmojis = sampleRecents,
+                    ),
+                    surfaceMode = KeyboardSurfaceMode.EMOJI,
+                    emojiTab = RichInputTab.EMOJI,
+                    recentEmojis = sampleRecents,
+                    callbacks = dummyCallbacks,
+                )
+            }
+        }
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/emoji_grid_soft_light.png")
+    }
+
+    @Test
+    fun kaomojiTabSoftDark() {
+        val registry = LayoutRegistry.withBuiltInDefaults()
+        val modes = ShiftModeRegistry.withBuiltInDefaults().allModes()
+        composeRule.setContent {
+            HydraBoardTheme(themeMode = HydraThemeMode.SOFT_DARK) {
+                HydraKeyboardSurface(
+                    layoutRegistry = registry,
+                    activePage = KeyboardPageId.QWERTY,
+                    shiftState = ShiftState(),
+                    availableShiftModes = modes,
+                    config = KeyboardGeometryConfig(themeMode = HydraThemeMode.SOFT_DARK),
+                    surfaceMode = KeyboardSurfaceMode.EMOJI,
+                    emojiTab = RichInputTab.KAOMOJI,
+                    callbacks = dummyCallbacks,
+                )
+            }
+        }
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/kaomoji_tab_soft_dark.png")
+    }
+
+    @Test
+    fun emojiInlineSearchDark() {
+        val registry = LayoutRegistry.withBuiltInDefaults()
+        val modes = ShiftModeRegistry.withBuiltInDefaults().allModes()
+        composeRule.setContent {
+            HydraBoardTheme(themeMode = HydraThemeMode.SOFT_DARK) {
+                HydraKeyboardSurface(
+                    layoutRegistry = registry,
+                    activePage = KeyboardPageId.QWERTY,
+                    shiftState = ShiftState(),
+                    availableShiftModes = modes,
+                    config = KeyboardGeometryConfig(themeMode = HydraThemeMode.SOFT_DARK),
+                    surfaceMode = KeyboardSurfaceMode.KEYBOARD,
+                    emojiTab = RichInputTab.EMOJI,
+                    emojiSearchActive = true,
+                    emojiSearchQuery = "fire",
+                    callbacks = dummyCallbacks,
+                )
+            }
+        }
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/emoji_inline_search_dark.png")
     }
 }
