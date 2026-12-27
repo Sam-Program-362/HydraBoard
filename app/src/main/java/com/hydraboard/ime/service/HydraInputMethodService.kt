@@ -189,7 +189,7 @@ class HydraInputMethodService :
                         canUndo = canUndo,
                         canRedo = canRedo,
                         showQuickUndoPill = showQuickUndoPill,
-                        clipboardSnapshot = if (isSensitiveField) ClipboardSnapshot() else clipboardSnapshot,
+                        clipboardSnapshot = if (isSensitiveField || isNoLearningField) ClipboardSnapshot() else clipboardSnapshot,
                         clipboardTab = clipboardTab,
                         clipboardSearchQuery = clipboardSearchQuery,
                         clipboardStorageError = clipboardStorageError,
@@ -200,7 +200,7 @@ class HydraInputMethodService :
                         emojiTab = emojiTab,
                         emojiSearchActive = emojiSearchActive,
                         emojiSearchQuery = emojiSearchBuffer,
-                        recentEmojis = if (isSensitiveField) emptyList() else config.recentEmojis,
+                        recentEmojis = if (isSensitiveField || isNoLearningField) emptyList() else config.recentEmojis,
                         callbacks = HydraKeyboardCallbacks(
                             onCommitText = ::handleCommitText,
                             onBackspace = ::handleBackspace,
@@ -847,10 +847,6 @@ class HydraInputMethodService :
             return
         }
         toolbarExpanded = false
-        if (clipboardInputMode != ClipboardInputMode.None) {
-            resetBackspaceSwipeAnchor()
-            return
-        }
         val ic = currentInputConnection ?: return
         lastInternalEditUptimeMs = SystemClock.uptimeMillis()
         lastSpaceTapMs = Long.MIN_VALUE

@@ -637,7 +637,7 @@ class HydraBoardVisualSnapshotTest {
                     surfaceMode = KeyboardSurfaceMode.KEYBOARD,
                     emojiTab = RichInputTab.EMOJI,
                     emojiSearchActive = true,
-                    emojiSearchQuery = "fire",
+                    emojiSearchQuery = "smile",
                     callbacks = dummyCallbacks,
                 )
             }

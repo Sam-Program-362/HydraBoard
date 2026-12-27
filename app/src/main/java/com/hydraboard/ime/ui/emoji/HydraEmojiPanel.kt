@@ -420,6 +420,13 @@ fun HydraEmojiPanel(
             }
         }
 
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(colors.stripDivider),
+        )
+
         // Bottom Navigation Bar: ABC | ☺ | GIF | Sticker | :-) | ⌫
         Row(
             modifier = Modifier
@@ -475,16 +482,25 @@ fun HydraEmojiPanel(
                             },
                     ) {
                         Box(
-                            modifier = Modifier.padding(horizontal = 9.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(
-                                text = tab.label,
-                                color = if (selected) colors.accentPillContent else colors.keyLabel,
-                                fontSize = if (tab == RichInputTab.EMOJI) 16.sp else 12.sp,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                maxLines = 1,
-                            )
+                            if (tab == RichInputTab.EMOJI) {
+                                Icon(
+                                    imageVector = Icons.Rounded.SentimentSatisfied,
+                                    contentDescription = null,
+                                    tint = if (selected) colors.accentPillContent else colors.keyLabel,
+                                    modifier = Modifier.size(19.dp),
+                                )
+                            } else {
+                                Text(
+                                    text = tab.label,
+                                    color = if (selected) colors.accentPillContent else colors.keyLabel,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    maxLines = 1,
+                                )
+                            }
                         }
                     }
                 }

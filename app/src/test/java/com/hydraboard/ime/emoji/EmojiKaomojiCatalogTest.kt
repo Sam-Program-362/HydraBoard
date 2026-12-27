@@ -46,6 +46,21 @@ class EmojiKaomojiCatalogTest {
     }
 
     @Test
+    fun catalogGlyphsAreUniqueAndVictoryHandStripsVs16ForSkinTones() {
+        val emojiGlyphs = EmojiKaomojiCatalog.emojis.map { it.emoji }
+        assertEquals(emojiGlyphs.size, emojiGlyphs.distinct().size)
+
+        val kaomojiTexts = EmojiKaomojiCatalog.kaomoji.map { it.text }
+        assertEquals(kaomojiTexts.size, kaomojiTexts.distinct().size)
+
+        val victory = EmojiKaomojiCatalog.emojis.first { it.name == "victory hand" }
+        val variants = EmojiKaomojiCatalog.skinToneVariants(victory)
+        assertEquals(6, variants.size)
+        assertEquals("✌️", variants.first())
+        assertTrue(variants.drop(1).all { !it.contains('\uFE0F') })
+    }
+
+    @Test
     fun recentsStoreDeduplicatesCapsAt32AndPreservesComplexEmojis() {
         val complex = "👍🏽"
         var list = emptyList<String>()
