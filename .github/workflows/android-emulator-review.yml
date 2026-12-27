@@ -1,0 +1,82 @@
+name: On-Demand Android Emulator Review
+
+on:
+  workflow_dispatch:
+    inputs:
+      api_level:
+        description: 'Android API level for emulator'
+        required: false
+        default: '34'
+  push:
+    tags:
+      - 'ui-snap-*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: emulator-review-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  emulator-visual-check:
+    name: Real Emulator Boot, IME Verification & Screenshots
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle 8.11.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Assemble Debug APK
+        run: gradle assembleDebug --stacktrace
+
+      - name: Enable KVM group permissions
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run Emulator, Install APK & Capture Device Screenshots
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ github.event.inputs.api_level || '34' }}
+          arch: x86_64
+          profile: pixel_6
+          target: google_apis
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          disable-animations: true
+          script: |
+            set -euo pipefail
+            mkdir -p /tmp/emulator-screenshots
+            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            adb shell ime enable com.hydraboard.ime/.service.HydraInputMethodService || true
+            adb shell ime set com.hydraboard.ime/.service.HydraInputMethodService || true
+            adb shell cmd uimode night no || true
+            adb shell am start -W -n com.hydraboard.ime/.ui.settings.SettingsActivity
+            sleep 3
+            adb exec-out screencap -p > /tmp/emulator-screenshots/settings_light.png
+            adb shell cmd uimode night yes || true
+            sleep 2
+            adb exec-out screencap -p > /tmp/emulator-screenshots/settings_dark.png
+            adb shell ime list -s > /tmp/emulator-screenshots/enabled_imes.txt || true
+
+      - name: Upload Emulator Screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-emulator-screenshots
+          path: /tmp/emulator-screenshots/
+          if-no-files-found: warn
+          retention-days: 14
