@@ -9,6 +9,7 @@ import com.hydraboard.ime.clipboard.ClipboardTab
 import com.hydraboard.ime.clipboard.PinFolder
 import com.hydraboard.ime.clipboard.PinnedClip
 import com.hydraboard.ime.clipboard.RecentClip
+import com.hydraboard.ime.emoji.KaomojiCategory
 import com.hydraboard.ime.emoji.RichInputTab
 import com.hydraboard.ime.layout.LayoutRegistry
 import com.hydraboard.ime.ui.clipboard.ClipboardPanelCallbacks
@@ -615,6 +616,7 @@ class HydraBoardVisualSnapshotTest {
                     config = KeyboardGeometryConfig(themeMode = HydraThemeMode.SOFT_DARK),
                     surfaceMode = KeyboardSurfaceMode.EMOJI,
                     emojiTab = RichInputTab.KAOMOJI,
+                    initialKaomojiCategory = KaomojiCategory.SMILING,
                     callbacks = dummyCallbacks,
                 )
             }
@@ -643,5 +645,27 @@ class HydraBoardVisualSnapshotTest {
             }
         }
         composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/emoji_inline_search_dark.png")
+    }
+
+    @Test
+    fun kaomojiTabSoftLight() {
+        val registry = LayoutRegistry.withBuiltInDefaults()
+        val modes = ShiftModeRegistry.withBuiltInDefaults().allModes()
+        composeRule.setContent {
+            HydraBoardTheme(themeMode = HydraThemeMode.SOFT_LIGHT) {
+                HydraKeyboardSurface(
+                    layoutRegistry = registry,
+                    activePage = KeyboardPageId.QWERTY,
+                    shiftState = ShiftState(),
+                    availableShiftModes = modes,
+                    config = KeyboardGeometryConfig(themeMode = HydraThemeMode.SOFT_LIGHT),
+                    surfaceMode = KeyboardSurfaceMode.EMOJI,
+                    emojiTab = RichInputTab.KAOMOJI,
+                    initialKaomojiCategory = KaomojiCategory.MAGIC,
+                    callbacks = dummyCallbacks,
+                )
+            }
+        }
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/kaomoji_tab_soft_light.png")
     }
 }

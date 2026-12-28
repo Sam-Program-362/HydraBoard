@@ -116,6 +116,7 @@ data class KeyboardGeometryConfig(
     val clipboardCaptureEnabled: Boolean = true,
     val toolbarActionOrder: List<ToolbarActionId> = ToolbarActionRegistry.DEFAULT_ORDER,
     val recentEmojis: List<String> = emptyList(),
+    val recentKaomojis: List<String> = emptyList(),
 ) {
     fun sanitized(): KeyboardGeometryConfig = copy(
         keyRowHeightDp = keyRowHeightDp.finiteOrDefault(DEFAULT_ROW_HEIGHT_DP)
@@ -132,6 +133,7 @@ data class KeyboardGeometryConfig(
         suggestionSlotCount = suggestionSlotCount.coerceIn(MIN_SUGGESTION_SLOTS, MAX_SUGGESTION_SLOTS),
         toolbarActionOrder = ToolbarActionRegistry.sanitizeOrder(toolbarActionOrder),
         recentEmojis = recentEmojis.asSequence().map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(EmojiRecentsStore.MAX_RECENTS).toList(),
+        recentKaomojis = recentKaomojis.asSequence().map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(EmojiRecentsStore.MAX_RECENTS).toList(),
     )
 
     companion object {

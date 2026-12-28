@@ -44,6 +44,7 @@ class SettingsRepository(private val context: Context) {
         val CLIPBOARD_CAPTURE_ENABLED = booleanPreferencesKey("clipboard_capture_enabled")
         val TOOLBAR_ACTION_ORDER = stringPreferencesKey("toolbar_action_order")
         val RECENT_EMOJIS = stringPreferencesKey("recent_emojis")
+        val RECENT_KAOMOJIS = stringPreferencesKey("recent_kaomojis")
     }
 
     val configFlow: Flow<KeyboardGeometryConfig> = context.hydraDataStore.data.map { prefs ->
@@ -74,6 +75,7 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.CLIPBOARD_CAPTURE_ENABLED] = updated.clipboardCaptureEnabled
             prefs[Keys.TOOLBAR_ACTION_ORDER] = ToolbarActionRegistry.encodeOrder(updated.toolbarActionOrder)
             prefs[Keys.RECENT_EMOJIS] = EmojiRecentsStore.encode(updated.recentEmojis)
+            prefs[Keys.RECENT_KAOMOJIS] = EmojiRecentsStore.encode(updated.recentKaomojis)
         }
     }
 
@@ -103,6 +105,7 @@ class SettingsRepository(private val context: Context) {
             clipboardCaptureEnabled = prefs[Keys.CLIPBOARD_CAPTURE_ENABLED] ?: true,
             toolbarActionOrder = ToolbarActionRegistry.decodeOrder(prefs[Keys.TOOLBAR_ACTION_ORDER]),
             recentEmojis = EmojiRecentsStore.decode(prefs[Keys.RECENT_EMOJIS]),
+            recentKaomojis = EmojiRecentsStore.decode(prefs[Keys.RECENT_KAOMOJIS]),
         ).sanitized()
     }
 }

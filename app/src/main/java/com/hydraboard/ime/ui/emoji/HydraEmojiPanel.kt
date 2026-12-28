@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
@@ -78,7 +79,10 @@ private fun EmojiCategory.icon(): ImageVector = when (this) {
 
 /**
  * Full in-keyboard Emoji & Categorized :-) Kaomoji Rich Input Panel.
- * Bottom bar matches ABC | ☺ | GIF | Sticker | :-) | ⌫ strictly inside the keyboard surface.
+ * - Compact single-row top bar (inline Search icon + Category tabs) for maximum grid density.
+ * - Full-width edge-to-edge 9-column Emoji grid with long-press Fitzpatrick skin-tone selector.
+ * - 4-column transparent borderless Kaomoji grid (auto 2-column span for wide scenes) across 22 categories.
+ * - Bottom bar matches ABC | ☺ | GIF | Sticker | :-) | ⌫ strictly inside the keyboard surface.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -87,6 +91,8 @@ fun HydraEmojiPanel(
     colors: HydraKeyboardColors,
     activeTab: RichInputTab,
     recentEmojis: List<String>,
+    recentKaomojis: List<String> = emptyList(),
+    initialKaomojiCategory: KaomojiCategory? = null,
     onSelectTab: (RichInputTab) -> Unit,
     onInsertEmoji: (String) -> Unit,
     onInsertKaomoji: (String) -> Unit,
@@ -101,8 +107,12 @@ fun HydraEmojiPanel(
     val defaultEmojiCat = remember(recentEmojis.isNotEmpty()) {
         if (recentEmojis.isNotEmpty()) EmojiCategory.RECENTS else EmojiCategory.SMILEYS
     }
+    val defaultKaomojiCat = remember(recentKaomojis.isNotEmpty(), initialKaomojiCategory) {
+        initialKaomojiCategory
+            ?: if (recentKaomojis.isNotEmpty()) KaomojiCategory.RECENTS else KaomojiCategory.CLASSIC
+    }
     var selectedEmojiCategory by remember { mutableStateOf(defaultEmojiCat) }
-    var selectedKaomojiCategory by remember { mutableStateOf(KaomojiCategory.HAPPY) }
+    var selectedKaomojiCategory by remember { mutableStateOf(defaultKaomojiCat) }
     var skinTonePickerEntry by remember { mutableStateOf<EmojiEntry?>(null) }
 
     fun triggerTapHaptic() {
@@ -116,69 +126,55 @@ fun HydraEmojiPanel(
             .fillMaxWidth()
             .background(colors.canvas)
             .padding(
-                start = 6.dp,
-                end = 6.dp,
+                start = 2.dp,
+                end = 2.dp,
                 top = 4.dp,
                 bottom = config.bottomPaddingDp.dp,
             ),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        // Top Search Pill (36dp)
-        Surface(
-            onClick = {
-                triggerTapHaptic()
-                skinTonePickerEntry = null
-                onStartSearch()
-            },
-            shape = RoundedCornerShape(18.dp),
-            color = colors.modifierKeySurface,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(36.dp)
-                .semantics {
-                    contentDescription = if (activeTab == RichInputTab.KAOMOJI) "Search kaomoji" else "Search emojis"
-                    role = Role.Button
-                },
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
-                    contentDescription = null,
-                    tint = colors.keyHint,
-                    modifier = Modifier.size(17.dp),
-                )
-                Text(
-                    text = if (activeTab == RichInputTab.KAOMOJI) "Search kaomoji" else "Search emojis",
-                    color = colors.keyHint,
-                    fontSize = 13.sp,
-                    maxLines = 1,
-                )
-            }
-        }
-
-        // Category Bar (30dp)
+        // Compact Single-Row Top Bar (34dp): inline Search icon + Category Tabs
         when (activeTab) {
             RichInputTab.EMOJI -> {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(30.dp),
+                        .height(34.dp)
+                        .padding(horizontal = 2.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(30.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable {
+                                triggerTapHaptic()
+                                skinTonePickerEntry = null
+                                onStartSearch()
+                            }
+                            .semantics {
+                                contentDescription = "Search emojis"
+                                role = Role.Button
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = colors.keyHint,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+
                     for (cat in EmojiCategory.entries) {
                         val selected = selectedEmojiCategory == cat
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(28.dp)
-                                .padding(horizontal = 2.dp)
+                                .height(30.dp)
+                                .padding(horizontal = 1.dp)
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(
                                     if (selected) colors.accentPillSurface.copy(alpha = 0.22f)
@@ -199,7 +195,7 @@ fun HydraEmojiPanel(
                                 imageVector = cat.icon(),
                                 contentDescription = null,
                                 tint = if (selected) colors.accentPillSurface else colors.keyHint,
-                                modifier = Modifier.size(17.dp),
+                                modifier = Modifier.size(18.dp),
                             )
                         }
                     }
@@ -210,49 +206,117 @@ fun HydraEmojiPanel(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(30.dp)
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        .height(34.dp)
+                        .padding(horizontal = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    for (cat in KaomojiCategory.entries) {
-                        val selected = selectedKaomojiCategory == cat
-                        Surface(
-                            onClick = {
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .clickable {
                                 triggerTapHaptic()
-                                selectedKaomojiCategory = cat
+                                onStartSearch()
+                            }
+                            .semantics {
+                                contentDescription = "Search kaomoji"
+                                role = Role.Button
                             },
-                            shape = CircleShape,
-                            color = if (selected) colors.accentPillSurface else colors.modifierKeySurface,
-                            modifier = Modifier.height(26.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier.padding(horizontal = 10.dp),
-                                contentAlignment = Alignment.Center,
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = colors.keyHint,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+
+                    val recentsSelected = selectedKaomojiCategory == KaomojiCategory.RECENTS
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (recentsSelected) colors.accentPillSurface.copy(alpha = 0.22f)
+                                else Color.Transparent
+                            )
+                            .clickable {
+                                triggerTapHaptic()
+                                selectedKaomojiCategory = KaomojiCategory.RECENTS
+                            }
+                            .semantics {
+                                contentDescription = "Recent kaomoji"
+                                role = Role.Tab
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.History,
+                            contentDescription = null,
+                            tint = if (recentsSelected) colors.accentPillSurface else colors.keyHint,
+                            modifier = Modifier.size(17.dp),
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        for (cat in KaomojiCategory.entries) {
+                            if (cat == KaomojiCategory.RECENTS) continue
+                            val selected = selectedKaomojiCategory == cat
+                            Surface(
+                                onClick = {
+                                    triggerTapHaptic()
+                                    selectedKaomojiCategory = cat
+                                },
+                                shape = CircleShape,
+                                color = if (selected) colors.accentPillSurface else Color.Transparent,
+                                modifier = Modifier.height(28.dp),
                             ) {
-                                Text(
-                                    text = cat.label,
-                                    color = if (selected) colors.accentPillContent else colors.keyLabel,
-                                    fontSize = 11.5.sp,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                    maxLines = 1,
-                                )
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 10.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = cat.label,
+                                        color = if (selected) colors.accentPillContent else colors.keyHint,
+                                        fontSize = 12.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                        maxLines = 1,
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
 
-            else -> Unit
+            else -> {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(34.dp)
+                        .padding(horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (activeTab == RichInputTab.GIF) "GIFs (Offline)" else "Stickers (Offline)",
+                        color = colors.keyHint,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+            }
         }
 
-        // Main Rich Input Grid Body (constant total height across all tabs)
-        val hasCategoryBar = activeTab == RichInputTab.EMOJI || activeTab == RichInputTab.KAOMOJI
-        val contentHeight = if (hasCategoryBar) {
-            (bodyHeight - 72.dp).coerceAtLeast(136.dp)
-        } else {
-            (bodyHeight - 36.dp).coerceAtLeast(172.dp)
-        }
+        // Main Rich Input Grid Body (constant height across all 4 tabs; ~5 full rows visible)
+        val contentHeight = (bodyHeight - 36.dp).coerceAtLeast(180.dp)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -276,15 +340,16 @@ fun HydraEmojiPanel(
                         }
                     } else {
                         LazyVerticalGrid(
-                            columns = GridCells.Fixed(8),
+                            columns = GridCells.Fixed(9),
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(vertical = 2.dp),
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(0.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             items(items, key = { "${selectedEmojiCategory.name}_${it.emoji}" }) { entry ->
                                 Box(
                                     modifier = Modifier
+                                        .fillMaxWidth()
                                         .height(38.dp)
                                         .clip(RoundedCornerShape(8.dp))
                                         .combinedClickable(
@@ -305,7 +370,7 @@ fun HydraEmojiPanel(
                                 ) {
                                     Text(
                                         text = entry.emoji,
-                                        fontSize = 22.sp,
+                                        fontSize = 23.sp,
                                         textAlign = TextAlign.Center,
                                     )
                                 }
@@ -350,38 +415,49 @@ fun HydraEmojiPanel(
                 }
 
                 RichInputTab.KAOMOJI -> {
-                    val items = remember(selectedKaomojiCategory) {
-                        EmojiKaomojiCatalog.kaomojiForCategory(selectedKaomojiCategory)
+                    val items = remember(selectedKaomojiCategory, recentKaomojis) {
+                        EmojiKaomojiCatalog.kaomojiForCategory(selectedKaomojiCategory, recentKaomojis)
                     }
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(2),
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(vertical = 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        items(items, key = { it.text }) { entry ->
-                            Surface(
-                                onClick = {
-                                    triggerTapHaptic()
-                                    onInsertKaomoji(entry.text)
-                                },
-                                shape = RoundedCornerShape(14.dp),
-                                color = colors.letterKeySurface,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(40.dp),
-                            ) {
+                    if (items.isEmpty()) {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "Recently used kaomoji appear here",
+                                color = colors.keyHint,
+                                fontSize = 12.5.sp,
+                            )
+                        }
+                    } else {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(4),
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            items(
+                                items = items,
+                                key = { "${selectedKaomojiCategory.name}_${it.text}" },
+                                span = { entry -> GridItemSpan(if (entry.text.length > 10) 2 else 1) },
+                            ) { entry ->
                                 Box(
                                     modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(horizontal = 8.dp),
+                                        .fillMaxWidth()
+                                        .height(36.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable {
+                                            triggerTapHaptic()
+                                            onInsertKaomoji(entry.text)
+                                        }
+                                        .padding(horizontal = 4.dp),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Text(
                                         text = entry.text,
                                         color = colors.keyLabel,
-                                        fontSize = 13.sp,
+                                        fontSize = 12.5.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         textAlign = TextAlign.Center,
@@ -431,7 +507,8 @@ fun HydraEmojiPanel(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(38.dp),
+                .height(38.dp)
+                .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -532,6 +609,7 @@ fun HydraEmojiPanel(
 
 /**
  * 100% in-keyboard inline search bar shown above QWERTY when searching Emojis or Kaomoji.
+ * Uses transparent borderless match cells matching the main panel aesthetic.
  */
 @Composable
 fun EmojiInlineSearchBar(
@@ -553,15 +631,15 @@ fun EmojiInlineSearchBar(
     val isKaomoji = activeTab == RichInputTab.KAOMOJI
     val results = remember(isKaomoji, query) {
         if (isKaomoji) {
-            EmojiKaomojiCatalog.searchKaomoji(query, limit = 20).map { it.text }
+            EmojiKaomojiCatalog.searchKaomoji(query, limit = 24).map { it.text }
         } else {
-            EmojiKaomojiCatalog.searchEmojis(query, limit = 24).map { it.emoji }
+            EmojiKaomojiCatalog.searchEmojis(query, limit = 28).map { it.emoji }
         }
     }
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Row(
             modifier = Modifier
@@ -616,7 +694,7 @@ fun EmojiInlineSearchBar(
                 .fillMaxWidth()
                 .height(36.dp)
                 .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (isKaomoji) 8.dp else 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (results.isEmpty()) {
@@ -628,26 +706,23 @@ fun EmojiInlineSearchBar(
                 )
             } else {
                 for (match in results) {
-                    Surface(
-                        onClick = {
-                            triggerTapHaptic()
-                            onInsertMatch(match)
-                        },
-                        shape = RoundedCornerShape(10.dp),
-                        color = colors.letterKeySurface,
-                        modifier = Modifier.height(32.dp),
+                    Box(
+                        modifier = Modifier
+                            .height(34.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable {
+                                triggerTapHaptic()
+                                onInsertMatch(match)
+                            }
+                            .padding(horizontal = if (isKaomoji) 8.dp else 6.dp),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Box(
-                            modifier = Modifier.padding(horizontal = if (isKaomoji) 10.dp else 8.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = match,
-                                color = colors.keyLabel,
-                                fontSize = if (isKaomoji) 12.5.sp else 20.sp,
-                                maxLines = 1,
-                            )
-                        }
+                        Text(
+                            text = match,
+                            color = colors.keyLabel,
+                            fontSize = if (isKaomoji) 12.5.sp else 22.sp,
+                            maxLines = 1,
+                        )
                     }
                 }
             }

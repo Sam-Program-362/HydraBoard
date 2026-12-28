@@ -83,6 +83,7 @@ import com.hydraboard.ime.clipboard.ClipboardSnapshot
 import com.hydraboard.ime.clipboard.ClipboardTab
 import com.hydraboard.ime.clipboard.PinnedClip
 import com.hydraboard.ime.clipboard.RecentClip
+import com.hydraboard.ime.emoji.KaomojiCategory
 import com.hydraboard.ime.emoji.RichInputTab
 import com.hydraboard.ime.layout.LayoutRegistry
 import com.hydraboard.ime.model.HydraThemeMode
@@ -217,6 +218,8 @@ fun HydraKeyboardSurface(
     emojiSearchActive: Boolean = false,
     emojiSearchQuery: String = "",
     recentEmojis: List<String> = config.recentEmojis,
+    recentKaomojis: List<String> = config.recentKaomojis,
+    initialKaomojiCategory: KaomojiCategory? = null,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalHydraKeyboardColors.current
@@ -255,6 +258,8 @@ fun HydraKeyboardSurface(
             colors = colors,
             activeTab = emojiTab,
             recentEmojis = recentEmojis,
+            recentKaomojis = recentKaomojis,
+            initialKaomojiCategory = initialKaomojiCategory,
             onSelectTab = callbacks.onSelectEmojiTab,
             onInsertEmoji = callbacks.onInsertEmoji,
             onInsertKaomoji = callbacks.onInsertKaomoji,
