@@ -61,8 +61,16 @@ jobs:
             set -euo pipefail
             mkdir -p /tmp/emulator-screenshots
             adb install -r app/build/outputs/apk/debug/app-debug.apk
-            adb shell ime enable com.hydraboard.ime/.service.HydraInputMethodService
-            adb shell ime set com.hydraboard.ime/.service.HydraInputMethodService
+            IME_ID="com.hydraboard.ime/.service.HydraInputMethodService"
+            for i in $(seq 1 15); do
+              if adb shell ime list -a -s | grep -q "com.hydraboard.ime"; then
+                IME_ID="$(adb shell ime list -a -s | grep 'com.hydraboard.ime' | head -n 1 | tr -d '\r')"
+                break
+              fi
+              sleep 1
+            done
+            adb shell ime enable "$IME_ID"
+            adb shell ime set "$IME_ID"
             adb shell ime list -s > /tmp/emulator-screenshots/enabled_imes.txt
 
             python3 - << 'PY'
