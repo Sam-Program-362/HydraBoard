@@ -204,7 +204,7 @@ internal object KaomojiLibrary {
         KaomojiEntry("(┛◉Д◉)┛彡┻━┻", listOf("flip", "shock", "table"), KaomojiCategory.TABLEFLIP),
         KaomojiEntry("┻━┻ ︵ヽ(`Д´)ﾉ︵ ┻━┻", listOf("double", "flip", "rage"), KaomojiCategory.TABLEFLIP),
         KaomojiEntry("(╯°Д°)╯︵/(.□ . \\)", listOf("flip", "person", "rage"), KaomojiCategory.TABLEFLIP),
-        KaomojiEntry("┬─┬﻿ ︵ /(.□. \\）", listOf("table", "revenge", "flip"), KaomojiCategory.TABLEFLIP),
+        KaomojiEntry("┬─┬ ︵ /(.□. \\）", listOf("table", "revenge", "flip"), KaomojiCategory.TABLEFLIP),
         KaomojiEntry("(ノ°益°)ノ彡┻━┻", listOf("angry", "flip", "table"), KaomojiCategory.TABLEFLIP),
         KaomojiEntry("(/¯◡ ‿ ◡)/¯ ~ ┻━┻", listOf("happy", "flip", "table"), KaomojiCategory.TABLEFLIP),
         KaomojiEntry("┬──┬ ¯\\_(ツ)", listOf("put", "back", "table"), KaomojiCategory.TABLEFLIP),
