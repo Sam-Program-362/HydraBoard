@@ -19,13 +19,28 @@ enum class EmojiCategory(val label: String) {
 }
 
 enum class KaomojiCategory(val label: String) {
+    RECENTS("Recents"),
     CLASSIC("Classic"),
-    HAPPY("Happy"),
+    SMILING("Smiling"),
     LOVE("Love"),
-    SAD("Sad"),
+    HUGGING("Hugging"),
+    CRYING("Crying"),
+    SIDE_EYE("Side-Eye"),
+    NERVOUS("Nervous"),
     SHRUG("Shrug"),
-    TABLEFLIP("Flip"),
+    POINTERS("Pointers"),
+    FLEXING("Flexing"),
+    TABLEFLIP("Tableflip"),
+    DANCING("Dancing"),
+    ACTION("Action"),
+    SURPRISE("Surprise"),
     ANIMALS("Animals"),
+    COZY("Cozy"),
+    MAGIC("Magic"),
+    CODING("Coding"),
+    FOOD("Food"),
+    SNEAKY("Sneaky"),
+    WAVES("Waves"),
 }
 
 data class EmojiEntry(
@@ -271,77 +286,11 @@ object EmojiKaomojiCatalog {
         EmojiEntry("🇺🇸", "us flag", listOf("usa", "us", "flag"), EmojiCategory.SYMBOLS),
     )
 
-    val kaomoji: List<KaomojiEntry> = listOf(
-        // CLASSIC
-        KaomojiEntry(":-)", listOf("smile", "happy", "classic"), KaomojiCategory.CLASSIC),
-        KaomojiEntry(":-D", listOf("grin", "happy", "laugh"), KaomojiCategory.CLASSIC),
-        KaomojiEntry(";-)", listOf("wink", "joke"), KaomojiCategory.CLASSIC),
-        KaomojiEntry(":-P", listOf("tongue", "silly", "playful"), KaomojiCategory.CLASSIC),
-        KaomojiEntry(":-O", listOf("surprise", "wow", "shock"), KaomojiCategory.CLASSIC),
-        KaomojiEntry(":-(", listOf("sad", "frown"), KaomojiCategory.CLASSIC),
-        KaomojiEntry(":'-(", listOf("cry", "sad", "tear"), KaomojiCategory.CLASSIC),
-        KaomojiEntry(":-/", listOf("unsure", "meh", "skeptical"), KaomojiCategory.CLASSIC),
-        KaomojiEntry("XD", listOf("laugh", "lol", "funny"), KaomojiCategory.CLASSIC),
-        KaomojiEntry("^_^", listOf("happy", "smile", "cute"), KaomojiCategory.CLASSIC),
+    val kaomoji: List<KaomojiEntry> get() = KaomojiLibrary.entries
 
-        // HAPPY
-        KaomojiEntry("(◕‿◕)", listOf("happy", "cute", "smile"), KaomojiCategory.HAPPY),
-        KaomojiEntry("(ﾉ◕ヮ◕)ﾉ*:･ﾟ✧", listOf("magic", "sparkle", "excited", "yay"), KaomojiCategory.HAPPY),
-        KaomojiEntry("(⌒‿⌒)", listOf("warm", "smile", "happy"), KaomojiCategory.HAPPY),
-        KaomojiEntry("(✧ω✧)", listOf("sparkle", "excited", "wow"), KaomojiCategory.HAPPY),
-        KaomojiEntry("＼(＾▽＾)／", listOf("hooray", "celebrate", "yay"), KaomojiCategory.HAPPY),
-        KaomojiEntry("(≧▽≦)", listOf("laugh", "joy", "excited"), KaomojiCategory.HAPPY),
-        KaomojiEntry("٩(◕‿◕｡)۶", listOf("cheer", "happy", "yay"), KaomojiCategory.HAPPY),
-        KaomojiEntry("(✿◠‿◠)", listOf("flower", "cute", "peaceful"), KaomojiCategory.HAPPY),
-        KaomojiEntry("(*^▽^*)", listOf("happy", "blush", "glad"), KaomojiCategory.HAPPY),
-        KaomojiEntry("ヽ(・∀・)ﾉ", listOf("wave", "hi", "happy"), KaomojiCategory.HAPPY),
-
-        // LOVE
-        KaomojiEntry("(♥ω♥*)", listOf("love", "heart", "crush"), KaomojiCategory.LOVE),
-        KaomojiEntry("(づ￣ ³￣)づ", listOf("hug", "kiss", "love"), KaomojiCategory.LOVE),
-        KaomojiEntry("(｡♥‿♥｡)", listOf("love", "adore", "cute"), KaomojiCategory.LOVE),
-        KaomojiEntry("(♡°▽°♡)", listOf("love", "happy", "heart"), KaomojiCategory.LOVE),
-        KaomojiEntry("( ˘ ³˘)♥", listOf("kiss", "love"), KaomojiCategory.LOVE),
-        KaomojiEntry("(◍•ᴗ•◍)❤", listOf("warm", "love", "heart"), KaomojiCategory.LOVE),
-        KaomojiEntry("ヽ(♡‿♡)ノ", listOf("love", "celebrate"), KaomojiCategory.LOVE),
-        KaomojiEntry("♡( ◡‿◡ )", listOf("calm", "love", "sweet"), KaomojiCategory.LOVE),
-
-        // SAD
-        KaomojiEntry("(╥﹏╥)", listOf("cry", "sad", "sob"), KaomojiCategory.SAD),
-        KaomojiEntry("(ಥ﹏ಥ)", listOf("tears", "sad", "cry"), KaomojiCategory.SAD),
-        KaomojiEntry("(｡•́︿•̀｡)", listOf("upset", "sad", "pout"), KaomojiCategory.SAD),
-        KaomojiEntry("(´；ω；`)", listOf("cry", "sorry", "sad"), KaomojiCategory.SAD),
-        KaomojiEntry("(T_T)", listOf("cry", "sad", "classic"), KaomojiCategory.SAD),
-        KaomojiEntry("(;_;)", listOf("cry", "sad"), KaomojiCategory.SAD),
-        KaomojiEntry("(｡ŏ﹏ŏ)", listOf("worried", "sad"), KaomojiCategory.SAD),
-        KaomojiEntry("(っ- ‸ – ς)", listOf("tired", "down", "sad"), KaomojiCategory.SAD),
-
-        // SHRUG
-        KaomojiEntry("¯\\_(ツ)_/¯", listOf("shrug", "idk", "whatever", "dunno"), KaomojiCategory.SHRUG),
-        KaomojiEntry("┐(￣ー￣)┌", listOf("shrug", "meh", "idk"), KaomojiCategory.SHRUG),
-        KaomojiEntry("乁( •_• )ㄏ", listOf("shrug", "confused", "idk"), KaomojiCategory.SHRUG),
-        KaomojiEntry("¯\\_(⊙_ʖ⊙)_/¯", listOf("shrug", "shock", "idk"), KaomojiCategory.SHRUG),
-        KaomojiEntry("╮(︶▽︶)╭", listOf("shrug", "chill", "easy"), KaomojiCategory.SHRUG),
-        KaomojiEntry("┐( ˘_˘ )┌", listOf("shrug", "sigh"), KaomojiCategory.SHRUG),
-
-        // TABLEFLIP
-        KaomojiEntry("(╯°□°)╯︵ ┻━┻", listOf("flip", "table", "angry", "rage"), KaomojiCategory.TABLEFLIP),
-        KaomojiEntry("┬─┬ノ( º _ ºノ)", listOf("unflip", "calm", "table", "respect"), KaomojiCategory.TABLEFLIP),
-        KaomojiEntry("(ノಠ益ಠ)ノ彡┻━┻", listOf("flip", "table", "mad"), KaomojiCategory.TABLEFLIP),
-        KaomojiEntry("(ﾉಥ益ಥ)ﾉ彡┻━┻", listOf("flip", "cry", "rage"), KaomojiCategory.TABLEFLIP),
-        KaomojiEntry("ʕノ•ᴥ•ʔノ ︵ ┻━┻", listOf("bear", "flip", "table"), KaomojiCategory.TABLEFLIP),
-        KaomojiEntry("(┛◉Д◉)┛彡┻━┻", listOf("flip", "shock", "table"), KaomojiCategory.TABLEFLIP),
-
-        // ANIMALS
-        KaomojiEntry("ʕ•ᴥ•ʔ", listOf("bear", "cute", "animal"), KaomojiCategory.ANIMALS),
-        KaomojiEntry("(=^･ω･^=)", listOf("cat", "kitty", "meow"), KaomojiCategory.ANIMALS),
-        KaomojiEntry("ฅ^•ﻌ•^ฅ", listOf("cat", "paws", "cute"), KaomojiCategory.ANIMALS),
-        KaomojiEntry("(U・ᴥ・U)", listOf("dog", "puppy"), KaomojiCategory.ANIMALS),
-        KaomojiEntry("(•ө•)♡", listOf("bird", "chick", "cute"), KaomojiCategory.ANIMALS),
-        KaomojiEntry("くコ:彡", listOf("squid", "ocean"), KaomojiCategory.ANIMALS),
-        KaomojiEntry("ϵ( 'Θ' )϶", listOf("fish", "ocean"), KaomojiCategory.ANIMALS),
-        KaomojiEntry("(・∀・)", listOf("cute", "face"), KaomojiCategory.ANIMALS),
-    )
+    private val kaomojiByText: Map<String, KaomojiEntry> by lazy {
+        kaomoji.associateBy { it.text }
+    }
 
     private val emojiByGlyph: Map<String, EmojiEntry> by lazy {
         emojis.associateBy { it.emoji }
@@ -361,8 +310,18 @@ object EmojiKaomojiCatalog {
         return emojis.filter { it.category == category }
     }
 
-    fun kaomojiForCategory(category: KaomojiCategory): List<KaomojiEntry> =
-        kaomoji.filter { it.category == category }
+    fun kaomojiForCategory(category: KaomojiCategory, recents: List<String> = emptyList()): List<KaomojiEntry> {
+        if (category == KaomojiCategory.RECENTS) {
+            return recents.map { text ->
+                kaomojiByText[text] ?: KaomojiEntry(
+                    text = text,
+                    keywords = emptyList(),
+                    category = KaomojiCategory.RECENTS,
+                )
+            }
+        }
+        return kaomoji.filter { it.category == category }
+    }
 
     fun searchEmojis(query: String, limit: Int = 32): List<EmojiEntry> {
         val q = query.trim().lowercase()

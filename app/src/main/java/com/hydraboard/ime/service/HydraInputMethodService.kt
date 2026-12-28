@@ -201,6 +201,7 @@ class HydraInputMethodService :
                         emojiSearchActive = emojiSearchActive,
                         emojiSearchQuery = emojiSearchBuffer,
                         recentEmojis = if (isSensitiveField || isNoLearningField) emptyList() else config.recentEmojis,
+                        recentKaomojis = if (isSensitiveField || isNoLearningField) emptyList() else config.recentKaomojis,
                         callbacks = HydraKeyboardCallbacks(
                             onCommitText = ::handleCommitText,
                             onBackspace = ::handleBackspace,
@@ -1030,6 +1031,7 @@ class HydraInputMethodService :
     private fun handleInsertKaomoji(kaomoji: String) {
         if (kaomoji.isEmpty()) return
         val ic = currentInputConnection ?: return
+        val app = application as HydraBoardApplication
         lastInternalEditUptimeMs = SystemClock.uptimeMillis()
         lastSpaceTapMs = Long.MIN_VALUE
         showQuickUndoPill = false
@@ -1038,6 +1040,13 @@ class HydraInputMethodService :
         ic.commitText(kaomoji, 1)
         editHistory.recordEdit(deletedText = "", insertedText = kaomoji, isSensitiveField = isSensitiveField)
         syncHistoryFlags()
+        if (!isSensitiveField && !isNoLearningField) {
+            serviceScope.launch {
+                app.settingsRepository.updateConfig { cfg ->
+                    cfg.copy(recentKaomojis = EmojiRecentsStore.recordRecent(cfg.recentKaomojis, kaomoji))
+                }
+            }
+        }
         if (!isSensitiveField) {
             refreshContextAndSuggestions(debounceMs = 0L)
         }

@@ -13,8 +13,12 @@ class EmojiKaomojiCatalogTest {
             assertTrue("Category $cat should not be empty", EmojiKaomojiCatalog.emojisForCategory(cat, emptyList()).isNotEmpty())
         }
         for (cat in KaomojiCategory.entries) {
+            if (cat == KaomojiCategory.RECENTS) continue
             assertTrue("Kaomoji category $cat should not be empty", EmojiKaomojiCatalog.kaomojiForCategory(cat).isNotEmpty())
         }
+        assertTrue("Expected 300+ unique kaomojis", EmojiKaomojiCatalog.kaomoji.size >= 300)
+        val recents = EmojiKaomojiCatalog.kaomojiForCategory(KaomojiCategory.RECENTS, listOf("(◕‿◕)", "¯\\_(ツ)_/¯"))
+        assertEquals(2, recents.size)
     }
 
     @Test
