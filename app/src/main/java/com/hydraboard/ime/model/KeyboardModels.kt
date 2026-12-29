@@ -40,6 +40,24 @@ enum class HydraThemeMode(val label: String) {
     MATERIAL_YOU("Material You"),
 }
 
+enum class OneHandedMode(val label: String) {
+    OFF("Off"),
+    LEFT("Left"),
+    RIGHT("Right");
+
+    fun toggle(): OneHandedMode = when (this) {
+        OFF -> RIGHT
+        RIGHT -> LEFT
+        LEFT -> OFF
+    }
+
+    fun swap(): OneHandedMode = when (this) {
+        LEFT -> RIGHT
+        RIGHT -> LEFT
+        OFF -> RIGHT
+    }
+}
+
 data class SuggestionItem(
     val text: String,
     val isPrimary: Boolean = false,
@@ -117,6 +135,8 @@ data class KeyboardGeometryConfig(
     val toolbarActionOrder: List<ToolbarActionId> = ToolbarActionRegistry.DEFAULT_ORDER,
     val recentEmojis: List<String> = emptyList(),
     val recentKaomojis: List<String> = emptyList(),
+    val oneHandedMode: OneHandedMode = OneHandedMode.OFF,
+    val oneHandedWidthFraction: Float = DEFAULT_ONE_HANDED_WIDTH_FRACTION,
 ) {
     fun sanitized(): KeyboardGeometryConfig = copy(
         keyRowHeightDp = keyRowHeightDp.finiteOrDefault(DEFAULT_ROW_HEIGHT_DP)
@@ -134,6 +154,8 @@ data class KeyboardGeometryConfig(
         toolbarActionOrder = ToolbarActionRegistry.sanitizeOrder(toolbarActionOrder),
         recentEmojis = recentEmojis.asSequence().map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(EmojiRecentsStore.MAX_RECENTS).toList(),
         recentKaomojis = recentKaomojis.asSequence().map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(EmojiRecentsStore.MAX_RECENTS).toList(),
+        oneHandedWidthFraction = oneHandedWidthFraction.finiteOrDefault(DEFAULT_ONE_HANDED_WIDTH_FRACTION)
+            .coerceIn(MIN_ONE_HANDED_WIDTH_FRACTION, MAX_ONE_HANDED_WIDTH_FRACTION),
     )
 
     companion object {
@@ -159,6 +181,9 @@ data class KeyboardGeometryConfig(
         const val MAX_LONG_PRESS_MS = 600L
         const val MIN_SUGGESTION_SLOTS = 1
         const val MAX_SUGGESTION_SLOTS = 5
+        const val DEFAULT_ONE_HANDED_WIDTH_FRACTION = 0.82f
+        const val MIN_ONE_HANDED_WIDTH_FRACTION = 0.70f
+        const val MAX_ONE_HANDED_WIDTH_FRACTION = 0.92f
 
         private fun Float.finiteOrDefault(fallback: Float): Float =
             if (isFinite()) this else fallback

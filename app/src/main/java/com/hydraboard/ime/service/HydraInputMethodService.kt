@@ -11,6 +11,9 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputMethodManager
+import android.widget.Toast
+import com.hydraboard.ime.voice.VoiceHandoffResult
+import com.hydraboard.ime.voice.VoiceTypingHelper
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -317,6 +320,36 @@ class HydraInputMethodService :
                                 emojiSearchActive = false
                                 emojiSearchBuffer = ""
                                 surfaceMode = KeyboardSurfaceMode.EMOJI
+                            },
+                            onVoiceTap = {
+                                val result = VoiceTypingHelper.handoffToSystemVoiceInput(
+                                    context = this@HydraInputMethodService,
+                                    service = this@HydraInputMethodService,
+                                )
+                                if (result is VoiceHandoffResult.Unavailable) {
+                                    Toast.makeText(
+                                        this@HydraInputMethodService,
+                                        result.message,
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
+                            },
+                            onOneHandedToggle = {
+                                serviceScope.launch {
+                                    app.settingsRepository.updateConfig { it.copy(oneHandedMode = it.oneHandedMode.toggle()) }
+                                }
+                            },
+                            onOneHandedSwap = {
+                                serviceScope.launch {
+                                    app.settingsRepository.updateConfig { it.copy(oneHandedMode = it.oneHandedMode.swap()) }
+                                }
+                            },
+                            onOneHandedExpand = {
+                                serviceScope.launch {
+                                    app.settingsRepository.updateConfig {
+                                        it.copy(oneHandedMode = com.hydraboard.ime.model.OneHandedMode.OFF)
+                                    }
+                                }
                             },
                             onOpenSettings = {
                                 emojiSearchActive = false

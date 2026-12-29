@@ -5,7 +5,9 @@ import android.os.Bundle
 import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -28,6 +30,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material3.Button
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -58,14 +62,24 @@ import androidx.core.view.WindowCompat
 import com.hydraboard.ime.HydraBoardApplication
 import com.hydraboard.ime.data.CustomDictionaryEntry
 import com.hydraboard.ime.model.HydraThemeMode
+import com.hydraboard.ime.backup.BackupResult
+import com.hydraboard.ime.backup.HydraBackupCodec
+import com.hydraboard.ime.backup.HydraBackupPayload
+import com.hydraboard.ime.clipboard.ClipboardStorageResult
 import com.hydraboard.ime.model.KeyboardGeometryConfig
+import com.hydraboard.ime.model.OneHandedMode
 import com.hydraboard.ime.ui.theme.HydraBoardTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 class SettingsActivity : ComponentActivity() {
     private var isImeEnabledState = mutableStateOf(false)
     private var isImeSelectedState = mutableStateOf(false)
+    private var backupStatusState = mutableStateOf<String?>(null)
+    private var backupIsErrorState = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -81,6 +95,82 @@ class SettingsActivity : ComponentActivity() {
                 initial = emptyList()
             )
             val scope = rememberCoroutineScope()
+            val exportLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.CreateDocument("application/zip")
+            ) { uri ->
+                if (uri == null) return@rememberLauncherForActivityResult
+                scope.launch {
+                    val result = withContext(Dispatchers.IO) {
+                        val settings = app.settingsRepository.configFlow.first()
+                        val dictionary = app.customDictionaryRepository.readAllEntries()
+                        val (folders, pinned) = app.clipboardRepository.exportPinnedBackup()
+                        val payload = HydraBackupPayload(
+                            createdAtMs = System.currentTimeMillis(),
+                            settings = settings,
+                            dictionary = dictionary,
+                            folders = folders,
+                            pinnedClips = pinned,
+                        )
+                        contentResolver.openOutputStream(uri)?.use { out ->
+                            HydraBackupCodec.exportZip(payload, out)
+                        } ?: BackupResult.Error("Could not open destination file.")
+                    }
+                    when (result) {
+                        is BackupResult.Success -> {
+                            backupIsErrorState.value = false
+                            backupStatusState.value = "Exported backup archive (${result.value} entries)."
+                        }
+                        is BackupResult.Error -> {
+                            backupIsErrorState.value = true
+                            backupStatusState.value = result.message
+                        }
+                    }
+                }
+            }
+            val importLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocument()
+            ) { uri ->
+                if (uri == null) return@rememberLauncherForActivityResult
+                scope.launch {
+                    val result = withContext(Dispatchers.IO) {
+                        val parsed = contentResolver.openInputStream(uri)?.use { input ->
+                            HydraBackupCodec.importZip(input)
+                        } ?: BackupResult.Error("Could not open selected backup file.")
+                        if (parsed is BackupResult.Error) return@withContext parsed
+                        val payload = (parsed as BackupResult.Success).value
+                        app.settingsRepository.updateConfig { current ->
+                            payload.settings.copy(
+                                recentEmojis = current.recentEmojis,
+                                recentKaomojis = current.recentKaomojis,
+                            )
+                        }
+                        app.customDictionaryRepository.replaceAllEntries(payload.dictionary)
+                        val clipRes = app.clipboardRepository.importPinnedBackup(
+                            folders = payload.folders,
+                            clips = payload.pinnedClips,
+                        )
+                        when (clipRes) {
+                            is ClipboardStorageResult.Success -> BackupResult.Success(
+                                "Restored settings, ${payload.dictionary.size} words, " +
+                                    "${payload.folders.size} folders, and ${clipRes.value} pinned clips."
+                            )
+                            is ClipboardStorageResult.StorageFull -> BackupResult.Error(clipRes.message)
+                            is ClipboardStorageResult.IoFailure -> BackupResult.Error(clipRes.message)
+                            is ClipboardStorageResult.InvalidInput -> BackupResult.Error(clipRes.message)
+                        }
+                    }
+                    when (result) {
+                        is BackupResult.Success -> {
+                            backupIsErrorState.value = false
+                            backupStatusState.value = result.value
+                        }
+                        is BackupResult.Error -> {
+                            backupIsErrorState.value = true
+                            backupStatusState.value = result.message
+                        }
+                    }
+                }
+            }
             val systemDark = isSystemInDarkTheme()
             val useDark = when (config.themeMode) {
                 HydraThemeMode.SOFT_DARK -> true
@@ -115,6 +205,10 @@ class SettingsActivity : ComponentActivity() {
                         val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
                         imm.showInputMethodPicker()
                     },
+                    backupStatus = backupStatusState.value,
+                    backupIsError = backupIsErrorState.value,
+                    onExportBackup = { exportLauncher.launch("hydraboard-backup.zip") },
+                    onImportBackup = { importLauncher.launch(arrayOf("application/zip", "application/octet-stream")) },
                 )
             }
         }
@@ -145,6 +239,10 @@ fun HydraSettingsScreen(
     onRemoveCustomWord: (id: String) -> Unit = {},
     isImeEnabled: Boolean = false,
     isImeSelected: Boolean = false,
+    backupStatus: String? = null,
+    backupIsError: Boolean = false,
+    onExportBackup: () -> Unit = {},
+    onImportBackup: () -> Unit = {},
 ) {
     var sandboxText by remember { mutableStateOf("") }
     var newWord by remember { mutableStateOf("") }
@@ -486,7 +584,120 @@ fun HydraSettingsScreen(
                 )
             }
 
+            // One-Handed Mode selector
+            OneHandedModeCard(
+                activeMode = config.oneHandedMode,
+                onSelectMode = { mode -> onUpdateConfig { it.copy(oneHandedMode = mode) } },
+            )
+
+            // Local SAF Backup & Restore
+            BackupRestoreCard(
+                statusMessage = backupStatus,
+                isError = backupIsError,
+                onExportBackup = onExportBackup,
+                onImportBackup = onImportBackup,
+            )
+
             Spacer(modifier = Modifier.height(12.dp))
+        }
+    }
+}
+
+@Composable
+fun OneHandedModeCard(
+    activeMode: OneHandedMode,
+    onSelectMode: (OneHandedMode) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    ElevatedCard(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = "One-Handed Mode",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = "Dock the keyboard to the left or right edge with a quick swap & expand rail.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                for (mode in OneHandedMode.entries) {
+                    val selected = activeMode == mode
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onSelectMode(mode) },
+                        label = { Text(mode.label) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun BackupRestoreCard(
+    statusMessage: String?,
+    isError: Boolean,
+    onExportBackup: () -> Unit,
+    onImportBackup: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    ElevatedCard(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = "Local Backup & Restore",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = "Exports settings, toolbar layout, custom dictionary, folders, and pinned clipboard items to a local .zip file. Transient 24h recent clips, recent emojis, and secrets are never included.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Button(
+                    onClick = onExportBackup,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Text("Export .zip")
+                }
+                OutlinedButton(
+                    onClick = onImportBackup,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Text("Restore .zip")
+                }
+            }
+            if (!statusMessage.isNullOrBlank()) {
+                Text(
+                    text = statusMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium,
+                    color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                )
+            }
         }
     }
 }

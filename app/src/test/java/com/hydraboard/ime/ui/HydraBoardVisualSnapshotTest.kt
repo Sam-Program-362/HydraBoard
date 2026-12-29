@@ -17,6 +17,14 @@ import com.hydraboard.ime.model.HydraThemeMode
 import com.hydraboard.ime.model.KeyboardGeometryConfig
 import com.hydraboard.ime.model.KeyboardPageId
 import com.hydraboard.ime.model.KeyboardSurfaceMode
+import com.hydraboard.ime.model.OneHandedMode
+import com.hydraboard.ime.ui.settings.BackupRestoreCard
+import com.hydraboard.ime.ui.settings.OneHandedModeCard
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import com.hydraboard.ime.model.SuggestionItem
 import com.hydraboard.ime.shift.ShiftModeRegistry
 import com.hydraboard.ime.shift.ShiftState
@@ -667,5 +675,93 @@ class HydraBoardVisualSnapshotTest {
             }
         }
         composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/kaomoji_tab_soft_light.png")
+    }
+
+    @Test
+    fun oneHandedRightSoftDark() {
+        val registry = LayoutRegistry.withBuiltInDefaults()
+        val modes = ShiftModeRegistry.withBuiltInDefaults().allModes()
+        composeRule.setContent {
+            HydraBoardTheme(themeMode = HydraThemeMode.SOFT_DARK) {
+                HydraKeyboardSurface(
+                    layoutRegistry = registry,
+                    activePage = KeyboardPageId.QWERTY,
+                    shiftState = ShiftState(),
+                    availableShiftModes = modes,
+                    config = KeyboardGeometryConfig(
+                        themeMode = HydraThemeMode.SOFT_DARK,
+                        oneHandedMode = OneHandedMode.RIGHT,
+                    ),
+                    surfaceMode = KeyboardSurfaceMode.KEYBOARD,
+                    callbacks = dummyCallbacks,
+                )
+            }
+        }
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/one_handed_right_soft_dark.png")
+    }
+
+    @Test
+    fun oneHandedLeftSoftLight() {
+        val registry = LayoutRegistry.withBuiltInDefaults()
+        val modes = ShiftModeRegistry.withBuiltInDefaults().allModes()
+        composeRule.setContent {
+            HydraBoardTheme(themeMode = HydraThemeMode.SOFT_LIGHT) {
+                HydraKeyboardSurface(
+                    layoutRegistry = registry,
+                    activePage = KeyboardPageId.QWERTY,
+                    shiftState = ShiftState(),
+                    availableShiftModes = modes,
+                    config = KeyboardGeometryConfig(
+                        themeMode = HydraThemeMode.SOFT_LIGHT,
+                        oneHandedMode = OneHandedMode.LEFT,
+                    ),
+                    surfaceMode = KeyboardSurfaceMode.KEYBOARD,
+                    callbacks = dummyCallbacks,
+                )
+            }
+        }
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/one_handed_left_soft_light.png")
+    }
+
+    @Test
+    fun backupAndOneHandedSettingsSoftDark() {
+        composeRule.setContent {
+            HydraBoardTheme(themeMode = HydraThemeMode.SOFT_DARK) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    OneHandedModeCard(activeMode = OneHandedMode.RIGHT, onSelectMode = {})
+                    BackupRestoreCard(
+                        statusMessage = "Exported backup archive (5 entries).",
+                        isError = false,
+                        onExportBackup = {},
+                        onImportBackup = {},
+                    )
+                }
+            }
+        }
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/backup_onehanded_settings_soft_dark.png")
+    }
+
+    @Test
+    fun backupAndOneHandedSettingsSoftLight() {
+        composeRule.setContent {
+            HydraBoardTheme(themeMode = HydraThemeMode.SOFT_LIGHT) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    OneHandedModeCard(activeMode = OneHandedMode.LEFT, onSelectMode = {})
+                    BackupRestoreCard(
+                        statusMessage = "Backup rejected: unsafe archive entry '../evil.txt'.",
+                        isError = true,
+                        onExportBackup = {},
+                        onImportBackup = {},
+                    )
+                }
+            }
+        }
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/backup_onehanded_settings_soft_light.png")
     }
 }

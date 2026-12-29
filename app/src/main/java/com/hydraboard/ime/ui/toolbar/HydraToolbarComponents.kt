@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.Icon
@@ -80,6 +81,7 @@ fun ToolbarActionId.icon(): ImageVector = when (this) {
     ToolbarActionId.KEY_POPUP -> Icons.Rounded.TouchApp
     ToolbarActionId.SETTINGS -> Icons.Rounded.Settings
     ToolbarActionId.VOICE -> Icons.Rounded.Mic
+    ToolbarActionId.ONE_HANDED -> Icons.Rounded.Smartphone
 }
 
 private fun ToolbarActionId.isEnabled(canUndo: Boolean, canRedo: Boolean): Boolean = when (this) {
@@ -91,6 +93,7 @@ private fun ToolbarActionId.isEnabled(canUndo: Boolean, canRedo: Boolean): Boole
 private fun ToolbarActionId.isToggleActive(config: KeyboardGeometryConfig): Boolean = when (this) {
     ToolbarActionId.NUMBER_ROW -> config.showNumberRow
     ToolbarActionId.KEY_POPUP -> config.showKeyPopup
+    ToolbarActionId.ONE_HANDED -> config.oneHandedMode != com.hydraboard.ime.model.OneHandedMode.OFF
     else -> false
 }
 
@@ -111,6 +114,7 @@ private fun ToolbarActionId.subtitle(
     ToolbarActionId.KEY_POPUP -> if (config.showKeyPopup) "On" else "Off"
     ToolbarActionId.SETTINGS -> "Preferences"
     ToolbarActionId.VOICE -> "Dictation"
+    ToolbarActionId.ONE_HANDED -> config.oneHandedMode.label
 }
 
 /**

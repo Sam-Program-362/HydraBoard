@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import java.util.Locale
 import java.util.UUID
@@ -59,6 +60,26 @@ class CustomDictionaryRepository(private val context: Context) {
             val current = decodeEntries(prefs[Keys.ENTRIES_BLOB].orEmpty())
             val filtered = current.filterNot { it.id == id }
             prefs[Keys.ENTRIES_BLOB] = encodeEntries(filtered)
+        }
+    }
+
+    suspend fun readAllEntries(): List<CustomDictionaryEntry> = entriesFlow.first()
+
+    suspend fun replaceAllEntries(entries: List<CustomDictionaryEntry>) {
+        val clean = entries
+            .mapNotNull { entry ->
+                val word = entry.word.trim().take(MAX_WORD_LEN)
+                if (word.isEmpty()) null
+                else CustomDictionaryEntry(
+                    id = entry.id.ifBlank { UUID.randomUUID().toString() },
+                    word = word,
+                    shortcut = entry.shortcut.trim().lowercase(Locale.ROOT).take(MAX_SHORTCUT_LEN),
+                )
+            }
+            .distinctBy { it.word.lowercase(Locale.ROOT) }
+            .take(MAX_ENTRIES)
+        context.customDictDataStore.edit { prefs ->
+            prefs[Keys.ENTRIES_BLOB] = encodeEntries(clean)
         }
     }
 

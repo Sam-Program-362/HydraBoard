@@ -7,6 +7,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteFullException
 import android.os.Build
 import android.os.StatFs
+import com.hydraboard.ime.backup.BackupPinnedClip
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -450,6 +451,120 @@ class ClipboardRepository(
                 db.endTransaction()
             }
             _snapshot.value = readSnapshotLocked(db)
+        }
+    }
+
+    /**
+     * Exports folders and immutable pinned clips (with file-backed blob contents).
+     * Strictly excludes transient 24h recent clipboard items.
+     */
+    suspend fun exportPinnedBackup(): Pair<List<PinFolder>, List<BackupPinnedClip>> = withContext(Dispatchers.IO) {
+        val snapshot = readSnapshotLocked(dbHelper.readableDatabase)
+        val backedClips = snapshot.pinned.mapNotNull { clip ->
+            val text = if (clip.isFileBacked) {
+                val f = clip.blobFileName?.let { resolveBlobFile(it) } ?: return@mapNotNull null
+                if (!f.exists()) return@mapNotNull null
+                runCatching { f.readText(Charsets.UTF_8) }.getOrNull() ?: return@mapNotNull null
+            } else {
+                clip.inlineText ?: return@mapNotNull null
+            }
+            BackupPinnedClip(
+                id = clip.id,
+                title = clip.title,
+                preview = clip.preview,
+                text = text,
+                isFileBacked = clip.isFileBacked,
+                folderId = clip.folderId,
+                createdAtMs = clip.createdAtMs,
+            )
+        }
+        snapshot.folders to backedClips
+    }
+
+    /**
+     * Restores folders and pinned clips from a validated backup payload.
+     * Existing transient recent clips are untouched.
+     */
+    suspend fun importPinnedBackup(
+        folders: List<PinFolder>,
+        clips: List<BackupPinnedClip>,
+    ): ClipboardStorageResult<Int> = withContext(Dispatchers.IO) {
+        val db = dbHelper.writableDatabase
+        var restored = 0
+        try {
+            val validFolderIds = HashSet<String>()
+            db.beginTransaction()
+            try {
+                for (folder in folders) {
+                    val cv = ContentValues().apply {
+                        put("id", folder.id)
+                        put("name", folder.name.take(ClipboardPolicy.MAX_FOLDER_NAME_CHARS))
+                        put("created_at", folder.createdAtMs)
+                        put("sort_order", folder.sortOrder)
+                    }
+                    db.insertWithOnConflict(
+                        ClipboardDatabaseHelper.TABLE_FOLDERS,
+                        null,
+                        cv,
+                        SQLiteDatabase.CONFLICT_REPLACE,
+                    )
+                    validFolderIds.add(folder.id)
+                }
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+
+            for (clip in clips) {
+                val bytes = clip.text.toByteArray(Charsets.UTF_8)
+                val useBlob = clip.isFileBacked || bytes.size > ClipboardPolicy.INLINE_PAYLOAD_THRESHOLD_BYTES
+                var blobFileName: String? = null
+                if (useBlob) {
+                    if (!blobDir.exists()) blobDir.mkdirs()
+                    blobFileName = "${clip.id.replace(Regex("[^A-Za-z0-9._-]"), "_")}.blob"
+                    val target = resolveBlobFile(blobFileName)
+                        ?: return@withContext ClipboardStorageResult.InvalidInput("Invalid blob filename for clip ${clip.id}")
+                    val temp = File(blobDir, "$blobFileName.tmp")
+                    try {
+                        temp.writeBytes(bytes)
+                        if (!temp.renameTo(target)) {
+                            temp.copyTo(target, overwrite = true)
+                            temp.delete()
+                        }
+                    } catch (e: IOException) {
+                        temp.delete()
+                        return@withContext if (isNoSpaceError(e)) {
+                            ClipboardStorageResult.StorageFull("Storage full while restoring pinned clip.")
+                        } else {
+                            ClipboardStorageResult.IoFailure(e.message ?: "Failed writing clip blob.")
+                        }
+                    }
+                }
+                val safeFolderId = clip.folderId?.takeIf { it in validFolderIds }
+                val cv = ContentValues().apply {
+                    put("id", clip.id)
+                    put("title", clip.title.take(ClipboardPolicy.MAX_TITLE_CHARS))
+                    put("preview", clip.preview.ifBlank { buildPreview(clip.text) })
+                    if (useBlob) putNull("inline_text") else put("inline_text", clip.text)
+                    if (useBlob) put("blob_file_name", blobFileName) else putNull("blob_file_name")
+                    put("byte_size", bytes.size)
+                    if (safeFolderId != null) put("folder_id", safeFolderId) else putNull("folder_id")
+                    put("created_at", clip.createdAtMs)
+                }
+                db.insertWithOnConflict(
+                    ClipboardDatabaseHelper.TABLE_PINNED,
+                    null,
+                    cv,
+                    SQLiteDatabase.CONFLICT_REPLACE,
+                )
+                restored++
+            }
+            _snapshot.value = readSnapshotLocked(db)
+            ClipboardStorageResult.Success(restored)
+        } catch (e: SQLiteFullException) {
+            ClipboardStorageResult.StorageFull("Device storage is full.")
+        } catch (e: Exception) {
+            ClipboardStorageResult.IoFailure(e.message ?: "Failed to restore clipboard backup.")
         }
     }
 
