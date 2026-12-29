@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Installs HydraBoard APK, enables/sets the IME, summons the real keyboard, and captures screenshots."""
+"""Installs HydraBoard APK, enables/sets the IME, verifies mInputShown=true, and captures real keyboard screenshots."""
 import re
 import subprocess
+import sys
 import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -21,9 +22,17 @@ def shot(name: str) -> None:
     print(f"Captured {name} ({p.stat().st_size} bytes)", flush=True)
 
 
-def dump_ui():
-    adb("shell", "uiautomator", "dump", "/sdcard/ui.xml", check=False)
+def dump_ui(save_name: str | None = None):
+    adb("shell", "rm", "-f", "/sdcard/ui.xml", check=False)
+    res = adb("shell", "uiautomator", "dump", "/sdcard/ui.xml", check=False)
+    if "ERROR" in (res.stdout + res.stderr) or not adb("shell", "ls", "/sdcard/ui.xml", check=False).stdout.strip():
+        res2 = adb("shell", "uiautomator", "dump", "--compressed", "/sdcard/ui.xml", check=False)
+        diag = f"dump: {res.stdout.strip()} | {res.stderr.strip()}\ncompressed: {res2.stdout.strip()} | {res2.stderr.strip()}"
+        print(f"uiautomator warning: {diag}", flush=True)
     raw = adb("shell", "cat", "/sdcard/ui.xml", check=False).stdout
+    if save_name and raw.strip():
+        (OUT / save_name).write_text(raw, encoding="utf-8")
+        print(f"Saved UI XML: {save_name} ({len(raw)} chars)", flush=True)
     try:
         return ET.fromstring(raw)
     except Exception:
@@ -46,7 +55,11 @@ def tap_match(root, predicates) -> bool:
             if pred(node.attrib):
                 pt = parse_bounds(node.attrib.get("bounds"))
                 if pt:
-                    print(f"UI tap ({pt[0]}, {pt[1]}) desc={node.attrib.get('content-desc')!r} text={node.attrib.get('text')!r}", flush=True)
+                    print(
+                        f"UI tap ({pt[0]}, {pt[1]}) class={node.attrib.get('class')!r} "
+                        f"desc={node.attrib.get('content-desc')!r} text={node.attrib.get('text')!r}",
+                        flush=True,
+                    )
                     adb("shell", "input", "tap", str(pt[0]), str(pt[1]))
                     return True
     return False
@@ -58,11 +71,15 @@ def tap_norm(w: int, h: int, nx: float, ny: float, label: str) -> None:
     adb("shell", "input", "tap", str(x), str(y))
 
 
-def wait_for_ime_shown(timeout_s: float = 10.0) -> bool:
+def is_ime_shown() -> bool:
+    out = adb("shell", "dumpsys", "input_method", check=False).stdout
+    return "mInputShown=true" in out
+
+
+def wait_for_ime_shown(timeout_s: float = 8.0) -> bool:
     deadline = time.time() + timeout_s
     while time.time() < deadline:
-        out = adb("shell", "dumpsys", "input_method", check=False).stdout
-        if "mInputShown=true" in out:
+        if is_ime_shown():
             time.sleep(1.5)
             return True
         time.sleep(0.5)
@@ -73,6 +90,35 @@ def screen_size():
     out = adb("shell", "wm", "size").stdout
     m = re.search(r"(\d+)x(\d+)", out)
     return (int(m.group(1)), int(m.group(2))) if m else (1080, 2400)
+
+
+def focus_test_field_and_wait(w: int, h: int) -> bool:
+    field_predicates = [
+        lambda a: a.get("class") == "android.widget.EditText",
+        lambda a: "test typing here" in (a.get("text", "") + " " + a.get("content-desc", "")).lower(),
+        lambda a: "tap to test" in (a.get("text", "") + " " + a.get("content-desc", "")).lower(),
+    ]
+    fallback_ys = [0.255, 0.340, 0.420, 0.210]
+
+    for attempt in range(1, 6):
+        root = dump_ui(save_name="ui_settings.xml" if attempt == 1 else f"ui_settings_retry_{attempt}.xml")
+        matched = tap_match(root, field_predicates)
+        if not matched:
+            ny = fallback_ys[(attempt - 1) % len(fallback_ys)]
+            tap_norm(w, h, 0.500, ny, f"test_typing_field_attempt_{attempt}")
+
+        if wait_for_ime_shown(timeout_s=6.0):
+            print(f"IME shown confirmed on attempt {attempt}", flush=True)
+            return True
+
+        print(f"Attempt {attempt}: mInputShown=true not yet detected", flush=True)
+        time.sleep(1.0)
+
+    # Save diagnostic snapshot if IME never opened
+    ime_dump = adb("shell", "dumpsys", "input_method", check=False).stdout
+    (OUT / "ime_dumpsys.txt").write_text(ime_dump, encoding="utf-8")
+    shot("00_failed_to_open_ime.png")
+    return False
 
 
 def main():
@@ -103,22 +149,13 @@ def main():
     # Launch SettingsActivity in Soft Dark (default)
     adb("shell", "cmd", "uimode", "night", "yes", check=False)
     adb("shell", "am", "start", "-W", "-n", "com.hydraboard.ime/.ui.settings.SettingsActivity")
-    time.sleep(3.0)
+    time.sleep(3.5)
 
-    # Tap "Test typing here" sandbox EditText to open the real HydraBoard keyboard
-    root = dump_ui()
-    found_field = tap_match(root, [
-        lambda a: "Test typing here" in (a.get("text", "") + " " + a.get("content-desc", "")),
-        lambda a: a.get("class") == "android.widget.EditText",
-    ])
-    if not found_field:
-        tap_norm(w, h, 0.500, 0.340, "test_typing_field")
+    # Retry focusing "Test typing here" until mInputShown=true is verified
+    if not focus_test_field_and_wait(w, h):
+        print("ERROR: HydraBoard keyboard did not report mInputShown=true; aborting Emoji/Kaomoji taps.", flush=True)
+        sys.exit(1)
 
-    # Wait for the IME window to actually show and finish animating upward
-    ime_shown = wait_for_ime_shown(timeout_s=10.0)
-    print(f"IME shown detected: {ime_shown}", flush=True)
-    if not ime_shown:
-        time.sleep(4.5)
     shot("01_keyboard_qwerty_dark.png")
 
     # Open the 9-column Emoji panel via bottom-row Emoji key.
