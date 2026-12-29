@@ -87,7 +87,7 @@ object VoiceTypingHelper {
                 it.key.startsWith("${chosen.imeId}|")
             }?.value
 
-            if (chosenSubtype != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN) {
+            if (chosenSubtype != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 service.switchInputMethod(chosen.imeId, chosenSubtype)
             } else {
                 service.switchInputMethod(chosen.imeId)
