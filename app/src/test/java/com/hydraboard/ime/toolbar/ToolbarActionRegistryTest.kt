@@ -27,6 +27,7 @@ class ToolbarActionRegistryTest {
             ToolbarActionId.TEXT_EDITING,
             ToolbarActionId.NUMBER_ROW,
             ToolbarActionId.KEY_POPUP,
+            ToolbarActionId.ONE_HANDED,
         )
         val encoded = ToolbarActionRegistry.encodeOrder(custom)
         val decoded = ToolbarActionRegistry.decodeOrder(encoded)
@@ -48,11 +49,12 @@ class ToolbarActionRegistryTest {
     @Test
     fun pagesChunkStrictlyByFiveActions() {
         val pages = ToolbarActionRegistry.pages(ToolbarActionRegistry.DEFAULT_ORDER)
-        assertEquals(2, pages.size)
+        assertEquals(3, pages.size)
         assertEquals(5, pages[0].size)
         assertEquals(5, pages[1].size)
+        assertEquals(1, pages[2].size)
         assertEquals(ToolbarActionRegistry.pinnedActions(ToolbarActionRegistry.DEFAULT_ORDER), pages[0])
-        assertEquals(ToolbarActionRegistry.overflowActions(ToolbarActionRegistry.DEFAULT_ORDER), pages[1])
+        assertEquals(ToolbarActionRegistry.overflowActions(ToolbarActionRegistry.DEFAULT_ORDER), pages[1] + pages[2])
     }
 
     @Test
