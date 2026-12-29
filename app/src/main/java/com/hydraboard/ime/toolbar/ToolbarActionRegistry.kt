@@ -18,6 +18,7 @@ enum class ToolbarActionId(
     KEY_POPUP("Key popup", "Popup"),
     SETTINGS("Settings", "Settings"),
     VOICE("Voice input", "Voice"),
+    ONE_HANDED("One-handed", "One-hand"),
 }
 
 /**
@@ -38,6 +39,7 @@ object ToolbarActionRegistry {
         ToolbarActionId.KEY_POPUP,
         ToolbarActionId.SETTINGS,
         ToolbarActionId.VOICE,
+        ToolbarActionId.ONE_HANDED,
     )
 
     /**

@@ -13,6 +13,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.hydraboard.ime.emoji.EmojiRecentsStore
 import com.hydraboard.ime.model.HydraThemeMode
 import com.hydraboard.ime.model.KeyboardGeometryConfig
+import com.hydraboard.ime.model.OneHandedMode
 import com.hydraboard.ime.toolbar.ToolbarActionRegistry
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -45,6 +46,8 @@ class SettingsRepository(private val context: Context) {
         val TOOLBAR_ACTION_ORDER = stringPreferencesKey("toolbar_action_order")
         val RECENT_EMOJIS = stringPreferencesKey("recent_emojis")
         val RECENT_KAOMOJIS = stringPreferencesKey("recent_kaomojis")
+        val ONE_HANDED_MODE = stringPreferencesKey("one_handed_mode")
+        val ONE_HANDED_WIDTH_FRACTION = floatPreferencesKey("one_handed_width_fraction")
     }
 
     val configFlow: Flow<KeyboardGeometryConfig> = context.hydraDataStore.data.map { prefs ->
@@ -76,12 +79,16 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.TOOLBAR_ACTION_ORDER] = ToolbarActionRegistry.encodeOrder(updated.toolbarActionOrder)
             prefs[Keys.RECENT_EMOJIS] = EmojiRecentsStore.encode(updated.recentEmojis)
             prefs[Keys.RECENT_KAOMOJIS] = EmojiRecentsStore.encode(updated.recentKaomojis)
+            prefs[Keys.ONE_HANDED_MODE] = updated.oneHandedMode.name
+            prefs[Keys.ONE_HANDED_WIDTH_FRACTION] = updated.oneHandedWidthFraction
         }
     }
 
     private fun decodeConfig(prefs: Preferences): KeyboardGeometryConfig {
         val theme = HydraThemeMode.entries.firstOrNull { it.name == prefs[Keys.THEME_MODE] }
             ?: HydraThemeMode.SOFT_DARK
+        val oneHanded = OneHandedMode.entries.firstOrNull { it.name == prefs[Keys.ONE_HANDED_MODE] }
+            ?: OneHandedMode.OFF
         return KeyboardGeometryConfig(
             keyRowHeightDp = prefs[Keys.KEY_ROW_HEIGHT] ?: KeyboardGeometryConfig.DEFAULT_ROW_HEIGHT_DP,
             horizontalKeyGapDp = prefs[Keys.HORIZONTAL_GAP] ?: KeyboardGeometryConfig.DEFAULT_H_GAP_DP,
@@ -106,6 +113,9 @@ class SettingsRepository(private val context: Context) {
             toolbarActionOrder = ToolbarActionRegistry.decodeOrder(prefs[Keys.TOOLBAR_ACTION_ORDER]),
             recentEmojis = EmojiRecentsStore.decode(prefs[Keys.RECENT_EMOJIS]),
             recentKaomojis = EmojiRecentsStore.decode(prefs[Keys.RECENT_KAOMOJIS]),
+            oneHandedMode = oneHanded,
+            oneHandedWidthFraction = prefs[Keys.ONE_HANDED_WIDTH_FRACTION]
+                ?: KeyboardGeometryConfig.DEFAULT_ONE_HANDED_WIDTH_FRACTION,
         ).sanitized()
     }
 }

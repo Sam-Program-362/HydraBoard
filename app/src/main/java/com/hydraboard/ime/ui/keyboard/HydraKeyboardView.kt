@@ -28,7 +28,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Backspace
 import androidx.compose.material.icons.automirrored.rounded.KeyboardReturn
 import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -92,6 +94,7 @@ import com.hydraboard.ime.model.KeyType
 import com.hydraboard.ime.model.KeyboardGeometryConfig
 import com.hydraboard.ime.model.KeyboardPageId
 import com.hydraboard.ime.model.KeyboardRow
+import com.hydraboard.ime.model.OneHandedMode
 import com.hydraboard.ime.model.KeyboardSurfaceMode
 import com.hydraboard.ime.model.SuggestionItem
 import com.hydraboard.ime.shift.ShiftModeController
@@ -155,6 +158,9 @@ data class HydraKeyboardCallbacks(
     val onInsertKaomoji: (String) -> Unit = {},
     val onStartEmojiSearch: () -> Unit = {},
     val onCloseEmojiSearch: () -> Unit = {},
+    val onOneHandedToggle: () -> Unit = {},
+    val onOneHandedSwap: () -> Unit = {},
+    val onOneHandedExpand: () -> Unit = {},
 )
 
 private data class ActivePopupState(
@@ -291,6 +297,7 @@ fun HydraKeyboardSurface(
             }
             ToolbarActionId.SETTINGS -> callbacks.onOpenSettings()
             ToolbarActionId.VOICE -> callbacks.onVoiceTap()
+            ToolbarActionId.ONE_HANDED -> callbacks.onOneHandedToggle()
         }
     }
 
@@ -385,18 +392,38 @@ fun HydraKeyboardSurface(
         }
     }
 
-    Box(
+    val oneHanded = config.oneHandedMode
+    val isOneHanded = oneHanded != OneHandedMode.OFF
+    val railWeight = (1f - config.oneHandedWidthFraction).coerceIn(0.08f, 0.30f)
+
+    Row(
         modifier = modifier
             .fillMaxWidth()
-            .background(colors.canvas)
-            .padding(
-                start = 6.dp,
-                end = 6.dp,
-                top = 4.dp,
-                bottom = config.bottomPaddingDp.dp,
-            )
+            .background(colors.canvas),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(
+        if (oneHanded == OneHandedMode.RIGHT) {
+            OneHandedSideRail(
+                dockedRight = true,
+                colors = colors,
+                onSwapSide = callbacks.onOneHandedSwap,
+                onExpand = callbacks.onOneHandedExpand,
+                modifier = Modifier
+                    .weight(railWeight)
+                    .padding(bottom = config.bottomPaddingDp.dp),
+            )
+        }
+        Box(
+            modifier = Modifier
+                .weight(if (isOneHanded) config.oneHandedWidthFraction else 1f)
+                .padding(
+                    start = if (oneHanded == OneHandedMode.RIGHT) 2.dp else 6.dp,
+                    end = if (oneHanded == OneHandedMode.LEFT) 2.dp else 6.dp,
+                    top = 4.dp,
+                    bottom = config.bottomPaddingDp.dp,
+                )
+        ) {
+            Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(config.verticalKeyGapDp.dp),
         ) {
@@ -779,6 +806,80 @@ fun HydraKeyboardSurface(
                     .zIndex(31f),
             )
         }
+        }
+        if (oneHanded == OneHandedMode.LEFT) {
+            OneHandedSideRail(
+                dockedRight = false,
+                colors = colors,
+                onSwapSide = callbacks.onOneHandedSwap,
+                onExpand = callbacks.onOneHandedExpand,
+                modifier = Modifier
+                    .weight(railWeight)
+                    .padding(bottom = config.bottomPaddingDp.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun OneHandedSideRail(
+    dockedRight: Boolean,
+    colors: HydraKeyboardColors,
+    onSwapSide: () -> Unit,
+    onExpand: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier.padding(horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+    ) {
+        Surface(
+            onClick = onExpand,
+            shape = RoundedCornerShape(14.dp),
+            color = colors.modifierKeySurface,
+            modifier = Modifier
+                .size(44.dp)
+                .semantics { contentDescription = "Expand to full width" },
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Rounded.OpenInFull,
+                    contentDescription = null,
+                    tint = colors.keyLabel,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+        Surface(
+            onClick = onSwapSide,
+            shape = RoundedCornerShape(14.dp),
+            color = colors.accentPillSurface.copy(alpha = 0.22f),
+            modifier = Modifier
+                .size(44.dp)
+                .semantics {
+                    contentDescription = if (dockedRight) "Dock keyboard left" else "Dock keyboard right"
+                },
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = if (dockedRight) {
+                        Icons.AutoMirrored.Rounded.KeyboardArrowLeft
+                    } else {
+                        Icons.AutoMirrored.Rounded.KeyboardArrowRight
+                    },
+                    contentDescription = null,
+                    tint = colors.accentPillSurface,
+                    modifier = Modifier.size(26.dp),
+                )
+            }
+        }
+        Text(
+            text = "1H",
+            color = colors.keyHint,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
     }
 }
 
