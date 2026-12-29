@@ -336,17 +336,17 @@ class HydraInputMethodService :
                             },
                             onOneHandedToggle = {
                                 serviceScope.launch {
-                                    settingsRepository.updateConfig { it.copy(oneHandedMode = it.oneHandedMode.toggle()) }
+                                    app.settingsRepository.updateConfig { it.copy(oneHandedMode = it.oneHandedMode.toggle()) }
                                 }
                             },
                             onOneHandedSwap = {
                                 serviceScope.launch {
-                                    settingsRepository.updateConfig { it.copy(oneHandedMode = it.oneHandedMode.swap()) }
+                                    app.settingsRepository.updateConfig { it.copy(oneHandedMode = it.oneHandedMode.swap()) }
                                 }
                             },
                             onOneHandedExpand = {
                                 serviceScope.launch {
-                                    settingsRepository.updateConfig {
+                                    app.settingsRepository.updateConfig {
                                         it.copy(oneHandedMode = com.hydraboard.ime.model.OneHandedMode.OFF)
                                     }
                                 }
