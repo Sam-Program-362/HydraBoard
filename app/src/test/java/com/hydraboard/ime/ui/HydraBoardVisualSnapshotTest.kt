@@ -18,7 +18,11 @@ import com.hydraboard.ime.model.KeyboardGeometryConfig
 import com.hydraboard.ime.model.KeyboardPageId
 import com.hydraboard.ime.model.KeyboardSurfaceMode
 import com.hydraboard.ime.model.OneHandedMode
+import com.hydraboard.ime.extensions.HbxCapability
+import com.hydraboard.ime.extensions.HbxExtensionRecord
+import com.hydraboard.ime.extensions.HbxManifest
 import com.hydraboard.ime.ui.settings.BackupRestoreCard
+import com.hydraboard.ime.ui.settings.ExtensionsManagerCard
 import com.hydraboard.ime.ui.settings.OneHandedModeCard
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -763,5 +767,75 @@ class HydraBoardVisualSnapshotTest {
             }
         }
         composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/backup_onehanded_settings_soft_light.png")
+    }
+
+    @Test
+    fun extensionsManagerSoftDark() {
+        val sample = listOf(
+            HbxExtensionRecord(
+                manifest = HbxManifest(
+                    id = "org.hydraboard.coder",
+                    name = "Coder Keyboard",
+                    version = "1.0.0",
+                    author = "HydraBoard",
+                    description = "Developer symbol rows & camelCase/snake_case shift modes.",
+                    apiVersion = 1,
+                    capabilities = setOf(HbxCapability.LAYOUT, HbxCapability.SHIFT_MODE),
+                ),
+                enabled = true,
+                installedAtMs = 1_700_000_000_000L,
+                totalBytes = 12_400L,
+                assetCount = 3,
+            ),
+            HbxExtensionRecord(
+                manifest = HbxManifest(
+                    id = "community.kaomoji.extra",
+                    name = "Cozy Kaomoji Pack",
+                    version = "0.9.2",
+                    author = "Community",
+                    description = "Additional offline expressions.",
+                    apiVersion = 1,
+                    capabilities = setOf(HbxCapability.KAOMOJI),
+                ),
+                enabled = false,
+                installedAtMs = 1_700_000_005_000L,
+                totalBytes = 4_200L,
+                assetCount = 1,
+            ),
+        )
+        composeRule.setContent {
+            HydraBoardTheme(themeMode = HydraThemeMode.SOFT_DARK) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    ExtensionsManagerCard(
+                        extensions = sample,
+                        statusMessage = "Installed Coder Keyboard v1.0.0.",
+                        isError = false,
+                        onInstallExtension = {},
+                        onToggleExtension = { _, _ -> },
+                        onUninstallExtension = {},
+                    )
+                }
+            }
+        }
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/extensions_manager_soft_dark.png")
+    }
+
+    @Test
+    fun extensionsManagerSoftLight() {
+        composeRule.setContent {
+            HydraBoardTheme(themeMode = HydraThemeMode.SOFT_LIGHT) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    ExtensionsManagerCard(
+                        extensions = emptyList(),
+                        statusMessage = "Extension rejected: executable or code file 'classes.dex' is forbidden (zero-DEX policy).",
+                        isError = true,
+                        onInstallExtension = {},
+                        onToggleExtension = { _, _ -> },
+                        onUninstallExtension = {},
+                    )
+                }
+            }
+        }
+        composeRule.onRoot().captureRoboImage("build/outputs/roborazzi/extensions_manager_soft_light.png")
     }
 }
