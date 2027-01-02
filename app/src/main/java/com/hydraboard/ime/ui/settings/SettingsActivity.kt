@@ -57,6 +57,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import com.hydraboard.ime.HydraBoardApplication
@@ -636,7 +637,13 @@ fun OneHandedModeCard(
                     FilterChip(
                         selected = selected,
                         onClick = { onSelectMode(mode) },
-                        label = { Text(mode.label) },
+                        label = {
+                            Text(
+                                text = mode.label,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        },
                         modifier = Modifier.weight(1f),
                     )
                 }
