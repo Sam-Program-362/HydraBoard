@@ -113,7 +113,7 @@ class HbxPackageParserTest {
             """{"id":"ok.ext","name":"X","version":"1","apiVersion":1,"capabilities":["shell_exec"]}""",
             """{"id":"ok.ext","name":"X","version":"1","apiVersion":1,"capabilities":[]}""",
         )
-        for raw in badCases {
+        for (raw in badCases) {
             val res = HbxPackageParser.parseManifestJson(raw)
             assertTrue("Expected error for $raw", res is HbxResult.Error)
         }
