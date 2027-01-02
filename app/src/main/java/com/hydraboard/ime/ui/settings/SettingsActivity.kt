@@ -20,7 +20,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -67,6 +69,8 @@ import com.hydraboard.ime.backup.BackupResult
 import com.hydraboard.ime.backup.HydraBackupCodec
 import com.hydraboard.ime.backup.HydraBackupPayload
 import com.hydraboard.ime.clipboard.ClipboardStorageResult
+import com.hydraboard.ime.extensions.HbxExtensionRecord
+import com.hydraboard.ime.extensions.HbxResult
 import com.hydraboard.ime.model.KeyboardGeometryConfig
 import com.hydraboard.ime.model.OneHandedMode
 import com.hydraboard.ime.ui.theme.HydraBoardTheme
@@ -81,6 +85,8 @@ class SettingsActivity : ComponentActivity() {
     private var isImeSelectedState = mutableStateOf(false)
     private var backupStatusState = mutableStateOf<String?>(null)
     private var backupIsErrorState = mutableStateOf(false)
+    private var extensionStatusState = mutableStateOf<String?>(null)
+    private var extensionIsErrorState = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -93,6 +99,9 @@ class SettingsActivity : ComponentActivity() {
                 initial = KeyboardGeometryConfig()
             )
             val customEntries by app.customDictionaryRepository.entriesFlow.collectAsState(
+                initial = emptyList()
+            )
+            val installedExtensions by app.extensionRepository.extensionsFlow.collectAsState(
                 initial = emptyList()
             )
             val scope = rememberCoroutineScope()
@@ -124,6 +133,28 @@ class SettingsActivity : ComponentActivity() {
                         is BackupResult.Error -> {
                             backupIsErrorState.value = true
                             backupStatusState.value = result.message
+                        }
+                    }
+                }
+            }
+            val hbxInstallLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocument()
+            ) { uri ->
+                if (uri == null) return@rememberLauncherForActivityResult
+                scope.launch {
+                    val result = withContext(Dispatchers.IO) {
+                        contentResolver.openInputStream(uri)?.use { input ->
+                            app.extensionRepository.installFromZip(input)
+                        } ?: HbxResult.Error("Could not open selected .hbx file.")
+                    }
+                    when (result) {
+                        is HbxResult.Success -> {
+                            extensionIsErrorState.value = false
+                            extensionStatusState.value = "Installed ${result.value.manifest.name} v${result.value.manifest.version}."
+                        }
+                        is HbxResult.Error -> {
+                            extensionIsErrorState.value = true
+                            extensionStatusState.value = result.message
                         }
                     }
                 }
@@ -210,6 +241,21 @@ class SettingsActivity : ComponentActivity() {
                     backupIsError = backupIsErrorState.value,
                     onExportBackup = { exportLauncher.launch("hydraboard-backup.zip") },
                     onImportBackup = { importLauncher.launch(arrayOf("application/zip", "application/octet-stream")) },
+                    installedExtensions = installedExtensions,
+                    extensionStatus = extensionStatusState.value,
+                    extensionIsError = extensionIsErrorState.value,
+                    onInstallExtension = { hbxInstallLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
+                    onToggleExtension = { id, enabled ->
+                        scope.launch { app.extensionRepository.setEnabled(id, enabled) }
+                    },
+                    onUninstallExtension = { id ->
+                        scope.launch {
+                            if (app.extensionRepository.uninstall(id)) {
+                                extensionIsErrorState.value = false
+                                extensionStatusState.value = "Removed extension '$id'."
+                            }
+                        }
+                    },
                 )
             }
         }
@@ -244,6 +290,12 @@ fun HydraSettingsScreen(
     backupIsError: Boolean = false,
     onExportBackup: () -> Unit = {},
     onImportBackup: () -> Unit = {},
+    installedExtensions: List<HbxExtensionRecord> = emptyList(),
+    extensionStatus: String? = null,
+    extensionIsError: Boolean = false,
+    onInstallExtension: () -> Unit = {},
+    onToggleExtension: (String, Boolean) -> Unit = { _, _ -> },
+    onUninstallExtension: (String) -> Unit = {},
 ) {
     var sandboxText by remember { mutableStateOf("") }
     var newWord by remember { mutableStateOf("") }
@@ -591,6 +643,16 @@ fun HydraSettingsScreen(
                 onSelectMode = { mode -> onUpdateConfig { it.copy(oneHandedMode = mode) } },
             )
 
+            // Declarative .hbx Extensions Manager
+            ExtensionsManagerCard(
+                extensions = installedExtensions,
+                statusMessage = extensionStatus,
+                isError = extensionIsError,
+                onInstallExtension = onInstallExtension,
+                onToggleExtension = onToggleExtension,
+                onUninstallExtension = onUninstallExtension,
+            )
+
             // Local SAF Backup & Restore
             BackupRestoreCard(
                 statusMessage = backupStatus,
@@ -647,6 +709,130 @@ fun OneHandedModeCard(
                         modifier = Modifier.weight(1f),
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+fun ExtensionsManagerCard(
+    extensions: List<HbxExtensionRecord>,
+    statusMessage: String?,
+    isError: Boolean,
+    onInstallExtension: () -> Unit,
+    onToggleExtension: (String, Boolean) -> Unit,
+    onUninstallExtension: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    ElevatedCard(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "Extensions (.hbx)",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Button(
+                    onClick = onInstallExtension,
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Text("Install .hbx")
+                }
+            }
+            Text(
+                text = "Sandboxed declarative packs only (layouts, dictionaries, kaomoji, themes, prompts, shift modes). Executable code is strictly blocked.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (extensions.isEmpty()) {
+                Text(
+                    text = "No extensions installed yet.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                extensions.forEach { record ->
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${record.manifest.name} · v${record.manifest.version}",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    Text(
+                                        text = "by ${record.manifest.author} · ${record.assetCount} assets",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Switch(
+                                    checked = record.enabled,
+                                    onCheckedChange = { onToggleExtension(record.manifest.id, it) },
+                                )
+                                IconButton(onClick = { onUninstallExtension(record.manifest.id) }) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        contentDescription = "Uninstall ${record.manifest.name}",
+                                        tint = MaterialTheme.colorScheme.error,
+                                    )
+                                }
+                            }
+                            if (record.manifest.capabilities.isNotEmpty()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    record.manifest.capabilities.forEach { cap ->
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = MaterialTheme.colorScheme.primaryContainer,
+                                        ) {
+                                            Text(
+                                                text = cap.label,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (!statusMessage.isNullOrBlank()) {
+                Text(
+                    text = statusMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium,
+                    color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                )
             }
         }
     }
